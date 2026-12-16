@@ -30,8 +30,20 @@ yarn-error.*
 .DS_Store
 *.pem
 
+# IDE y asistentes locales
+.idea/
+.claude/
+
 # local env files
+.env
+.env.*
+!.env.example
 .env*.local
+
+# temporales
+*.tmp
+*.temp
+Thumbs.db
 
 # typescript
 *.tsbuildinfo

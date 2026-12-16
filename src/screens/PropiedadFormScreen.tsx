@@ -1,0 +1,597 @@
+import { useState } from "react";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
+import { SafeAreaView } from "react-native-safe-area-context";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { evaluarCaracteristicas } from "../domain/caracteristicas";
+import { MAXIMO_CUOTAS } from "../domain/cuotas";
+import { hoyISO } from "../domain/fechas";
+import { diferenciaCuotasYaPagadas } from "../domain/planCuotas";
+import {
+  ETIQUETA_ESTADO_PROPIEDAD,
+  ETIQUETA_INMUEBLE,
+  ETIQUETA_OPERACION,
+  enmascararMonto,
+  fechaCortaAISO,
+  fechaISOaCorta,
+  montoAInput,
+  parseEnteroPositivo,
+  parseMonto,
+} from "../domain/format";
+import { useDatos } from "../context/DatosContext";
+import {
+  CampoFechaFicha,
+  CampoFicha,
+  ChipsFicha,
+  FotoFicha,
+  InterruptorFicha,
+  TarjetaFicha,
+} from "../components/fichaPropiedad";
+import { Vacio } from "../components/piezas";
+import { copiarFoto, borrarFoto, esFotoGuardada, uriDeFoto } from "../storage/fotos";
+import { espacio, formulario, radio } from "../theme/tema";
+import {
+  ESTADOS_PROPIEDAD,
+  MONEDAS,
+  TIPOS_INMUEBLE,
+  TIPOS_OPERACION,
+  type Propiedad,
+  type TipoInmueble,
+} from "../types/models";
+import type { RootStackParamList } from "../navigation/types";
+
+type Props = NativeStackScreenProps<RootStackParamList, "PropiedadForm">;
+
+type Formulario = {
+  titulo: string;
+  direccion: string;
+  tipoInmueble?: TipoInmueble;
+  tipoOperacion: Propiedad["tipoOperacion"];
+  estadoPropiedad: Propiedad["estadoPropiedad"];
+  moneda: Propiedad["moneda"];
+  precio: string;
+  entrega: string;
+  esFinanciado: boolean;
+  cantidad: string;
+  cuotasYaPagadas: string;
+  montoCuota: string;
+  fecha: string;
+  notas: string;
+  dormitorios: string;
+  banos: string;
+  ambientes: string;
+  superficieTotal: string;
+  superficieCubierta: string;
+  cochera: boolean;
+};
+
+type Errores = Partial<Record<keyof Formulario, string>>;
+
+function formularioInicial(propiedad?: Propiedad): Formulario {
+  if (!propiedad) {
+    return {
+      titulo: "",
+      direccion: "",
+      tipoOperacion: "compra",
+      estadoPropiedad: "en_financiacion",
+      moneda: "ARS",
+      precio: "",
+      entrega: "0",
+      esFinanciado: true,
+      cantidad: "",
+      cuotasYaPagadas: "0",
+      montoCuota: "",
+      fecha: fechaISOaCorta(hoyISO()),
+      notas: "",
+      dormitorios: "",
+      banos: "",
+      ambientes: "",
+      superficieTotal: "",
+      superficieCubierta: "",
+      cochera: false,
+    };
+  }
+  return {
+    titulo: propiedad.titulo,
+    direccion: propiedad.direccion,
+    tipoInmueble: propiedad.tipoInmueble,
+    tipoOperacion: propiedad.tipoOperacion,
+    estadoPropiedad: propiedad.estadoPropiedad,
+    moneda: propiedad.moneda,
+    precio: montoAInput(propiedad.precioTotal),
+    entrega: montoAInput(propiedad.entregaInicial),
+    esFinanciado: propiedad.esFinanciado,
+    cantidad: propiedad.cantidadCuotas ? String(propiedad.cantidadCuotas) : "",
+    cuotasYaPagadas: propiedad.cuotasAdelantadas ? String(propiedad.cuotasAdelantadas) : "0",
+    montoCuota: propiedad.montoCuota != null ? montoAInput(propiedad.montoCuota) : "",
+    fecha: fechaISOaCorta(propiedad.fechaInicio),
+    notas: propiedad.notas ?? "",
+    dormitorios: propiedad.dormitorios != null ? String(propiedad.dormitorios) : "",
+    banos: propiedad.banos != null ? String(propiedad.banos) : "",
+    ambientes: propiedad.ambientes != null ? String(propiedad.ambientes) : "",
+    superficieTotal: propiedad.superficieTotal != null ? montoAInput(propiedad.superficieTotal) : "",
+    superficieCubierta: propiedad.superficieCubierta != null ? montoAInput(propiedad.superficieCubierta) : "",
+    cochera: propiedad.cochera === true,
+  };
+}
+
+export function PropiedadFormScreen({ navigation, route }: Props) {
+  const { datos, agregarPropiedad, actualizarPropiedad } = useDatos();
+  const id = route.params?.id;
+  const existente = id ? datos.propiedades.find((item) => item.id === id) : undefined;
+  const [form, setForm] = useState<Formulario>(() => formularioInicial(existente));
+  const [fotoGuardada, setFotoGuardada] = useState<string | undefined>(
+    esFotoGuardada(existente?.foto) ? existente.foto : undefined,
+  );
+  const [fotoNuevaUri, setFotoNuevaUri] = useState<string | null>(null);
+  const [fotoQuitada, setFotoQuitada] = useState(false);
+  const [errores, setErrores] = useState<Errores>({});
+  const [guardando, setGuardando] = useState(false);
+  const editando = Boolean(id);
+  const esTerreno = form.tipoInmueble === "terreno";
+  const vistaFoto = fotoNuevaUri ?? (fotoQuitada ? null : uriDeFoto(fotoGuardada));
+
+  function setCampo<K extends keyof Formulario>(clave: K, valor: Formulario[K]) {
+    setForm((actual) => ({ ...actual, [clave]: valor }));
+    setErrores((actual) => ({ ...actual, [clave]: undefined }));
+  }
+
+  async function elegirFoto(origen: "camara" | "galeria") {
+    try {
+      const permiso =
+        origen === "camara"
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permiso.granted) {
+        Alert.alert(
+          "Permiso necesario",
+          origen === "camara"
+            ? "Para sacar una foto, habilitá la cámara. Lo que ya cargaste sigue en el formulario."
+            : "Para elegir una foto, habilitá el acceso a las imágenes. Lo que ya cargaste sigue en el formulario.",
+        );
+        return;
+      }
+      const resultado =
+        origen === "camara"
+          ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.8 })
+          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.8 });
+      if (resultado.canceled || !resultado.assets[0]) return;
+      setFotoNuevaUri(resultado.assets[0].uri);
+      setFotoQuitada(false);
+    } catch {
+      Alert.alert(
+        "Foto",
+        "No se pudo abrir la cámara o la galería. Lo que ya cargaste sigue en el formulario.",
+      );
+    }
+  }
+
+  async function guardar() {
+    const siguientes: Errores = {};
+    if (!form.titulo.trim()) siguientes.titulo = "Ingresá un título.";
+    if (!form.direccion.trim()) siguientes.direccion = "Ingresá la dirección.";
+    const precio = parseMonto(form.precio);
+    if (precio == null || precio <= 0) siguientes.precio = "Ingresá el precio.";
+    const entrega = parseMonto(form.entrega);
+    if (entrega == null) siguientes.entrega = "Ingresá la entrega. Si no hay, poné 0.";
+    else if (precio != null && entrega > precio) siguientes.entrega = "La entrega no puede superar el precio.";
+    const fecha = fechaCortaAISO(form.fecha);
+    if (!fecha) siguientes.fecha = "Usá el formato DD/MM/AAAA.";
+
+    let cantidad: number | undefined;
+    let montoCuota: number | undefined;
+    let pagadas = 0;
+    if (form.esFinanciado) {
+      const cant = parseEnteroPositivo(form.cantidad, MAXIMO_CUOTAS);
+      const monto = parseMonto(form.montoCuota);
+      if (cant == null) siguientes.cantidad = `Ingresá entre 1 y ${MAXIMO_CUOTAS} cuotas.`;
+      if (monto == null || monto <= 0) siguientes.montoCuota = "Ingresá el monto de cada cuota.";
+      if (cant != null) cantidad = cant;
+      if (monto != null && monto > 0) montoCuota = monto;
+      const textoPagadas = form.cuotasYaPagadas.trim();
+      if (textoPagadas) {
+        if (!/^\d+$/.test(textoPagadas)) {
+          siguientes.cuotasYaPagadas = "Ingresá un número entero, o dejalo en 0.";
+        } else if (cant != null && Number(textoPagadas) >= cant) {
+          siguientes.cuotasYaPagadas = "Tiene que ser menor que la cantidad de cuotas.";
+        } else if (cant != null) {
+          pagadas = Number(textoPagadas);
+        }
+      }
+    }
+
+    const caracteristicas = evaluarCaracteristicas({
+      tipoInmueble: form.tipoInmueble,
+      dormitorios: form.dormitorios,
+      banos: form.banos,
+      ambientes: form.ambientes,
+      superficieTotal: form.superficieTotal,
+      superficieCubierta: form.superficieCubierta,
+      cochera: form.cochera,
+    });
+
+    const combinados = { ...siguientes, ...caracteristicas.errores };
+    if (
+      Object.keys(combinados).length > 0 ||
+      precio == null ||
+      entrega == null ||
+      !fecha ||
+      (form.esFinanciado && (cantidad == null || montoCuota == null))
+    ) {
+      setErrores(combinados);
+      return;
+    }
+
+    setGuardando(true);
+    let fotoCreada: string | undefined;
+    try {
+      let foto = fotoQuitada ? undefined : fotoGuardada;
+      if (fotoNuevaUri) {
+        fotoCreada = await copiarFoto(fotoNuevaUri);
+        foto = fotoCreada;
+      }
+      const entrada = {
+        titulo: form.titulo.trim(),
+        direccion: form.direccion.trim(),
+        tipoOperacion: form.tipoOperacion,
+        estadoPropiedad: form.estadoPropiedad,
+        moneda: form.moneda,
+        precioTotal: precio,
+        entregaInicial: entrega,
+        esFinanciado: form.esFinanciado,
+        cantidadCuotas: form.esFinanciado ? cantidad : undefined,
+        montoCuota: form.esFinanciado ? montoCuota : undefined,
+        ...(form.esFinanciado && pagadas > 0 ? { cuotasAdelantadas: pagadas } : {}),
+        fechaInicio: fecha,
+        notas: form.notas.trim(),
+        ...caracteristicas.datos,
+        foto,
+      };
+      const ajuste = diferenciaCuotasYaPagadas({
+        propiedadId: existente?.id ?? "",
+        montoCuota: form.esFinanciado ? (montoCuota ?? 0) : 0,
+        pagadas: form.esFinanciado ? pagadas : 0,
+        pagos: datos.pagos,
+        fechaPago: hoyISO(),
+      });
+      if (existente) await actualizarPropiedad({ ...entrada, id: existente.id }, ajuste);
+      else await agregarPropiedad(entrada, ajuste.agregar);
+      if (fotoGuardada && fotoGuardada !== foto) borrarFoto(fotoGuardada);
+      setFotoGuardada(foto);
+      setFotoNuevaUri(null);
+      setFotoQuitada(false);
+      navigation.goBack();
+    } catch {
+      if (fotoCreada) borrarFoto(fotoCreada);
+      Alert.alert(
+        "No se pudo guardar",
+        "La propiedad quedó como estaba. Si cambiaste la foto, la anterior sigue asociada.",
+      );
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  if (id && !existente) {
+    return (
+      <SafeAreaView style={estilos.base} edges={["top", "bottom", "left", "right"]}>
+        <Encabezado
+          titulo="Editar propiedad"
+          bajada="No encontramos esa ficha."
+          onVolver={() => navigation.goBack()}
+        />
+        <View style={estilos.contenido}>
+          <Vacio titulo="No encontramos esa propiedad" detalle="Volvé al listado e intentá de nuevo." />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={estilos.base} edges={["top", "left", "right"]}>
+      <KeyboardAvoidingView
+        style={estilos.flex}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <ScrollView
+          style={estilos.flex}
+          contentContainerStyle={estilos.contenido}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <Encabezado
+            titulo={editando ? "Editar propiedad" : "Agregar propiedad"}
+            bajada={editando ? "Actualizá los datos del inmueble" : "Completá los datos del inmueble"}
+            onVolver={() => navigation.goBack()}
+          />
+
+          <TarjetaFicha titulo="Foto">
+            <FotoFicha
+              uri={vistaFoto}
+              onCamara={() => void elegirFoto("camara")}
+              onGaleria={() => void elegirFoto("galeria")}
+              onQuitar={() => {
+                setFotoNuevaUri(null);
+                setFotoQuitada(true);
+              }}
+            />
+          </TarjetaFicha>
+
+          <TarjetaFicha titulo="Datos">
+            <CampoFicha
+              etiqueta="Título"
+              icono="home-outline"
+              valor={form.titulo}
+              onChange={(valor) => setCampo("titulo", valor)}
+              error={errores.titulo}
+              placeholder="Casa Munro"
+            />
+            <CampoFicha
+              etiqueta="Dirección"
+              icono="location-outline"
+              valor={form.direccion}
+              onChange={(valor) => setCampo("direccion", valor)}
+              error={errores.direccion}
+              placeholder="Calle, número, localidad"
+            />
+            <ChipsFicha
+              etiqueta="Tipo"
+              valor={form.tipoInmueble}
+              opciones={TIPOS_INMUEBLE.map((valor) => ({ valor, etiqueta: ETIQUETA_INMUEBLE[valor] }))}
+              onChange={(valor) => setCampo("tipoInmueble", valor)}
+            />
+            <ChipsFicha
+              etiqueta="Operación"
+              valor={form.tipoOperacion}
+              opciones={TIPOS_OPERACION.map((valor) => ({ valor, etiqueta: ETIQUETA_OPERACION[valor] }))}
+              onChange={(valor) => setCampo("tipoOperacion", valor)}
+            />
+            <ChipsFicha
+              etiqueta="Estado"
+              valor={form.estadoPropiedad}
+              opciones={ESTADOS_PROPIEDAD.map((valor) => ({ valor, etiqueta: ETIQUETA_ESTADO_PROPIEDAD[valor] }))}
+              onChange={(valor) => setCampo("estadoPropiedad", valor)}
+            />
+            <CampoFicha
+              etiqueta="Notas"
+              icono="document-text-outline"
+              valor={form.notas}
+              onChange={(valor) => setCampo("notas", valor)}
+              multilinea
+              placeholder="Escribano, inmobiliaria, observaciones"
+            />
+          </TarjetaFicha>
+
+          <TarjetaFicha titulo="Características">
+            <Text style={estilos.opcional}>Todas opcionales.</Text>
+            {esTerreno ? null : (
+              <>
+                <CampoFicha
+                  etiqueta="Dormitorios"
+                  icono="bed-outline"
+                  valor={form.dormitorios}
+                  onChange={(valor) => setCampo("dormitorios", valor.replace(/\D/g, ""))}
+                  error={errores.dormitorios}
+                  teclado="number-pad"
+                  placeholder="0"
+                />
+                <CampoFicha
+                  etiqueta="Baños"
+                  icono="water-outline"
+                  valor={form.banos}
+                  onChange={(valor) => setCampo("banos", valor.replace(/\D/g, ""))}
+                  error={errores.banos}
+                  teclado="number-pad"
+                  placeholder="0"
+                />
+                <CampoFicha
+                  etiqueta="Ambientes"
+                  icono="grid-outline"
+                  valor={form.ambientes}
+                  onChange={(valor) => setCampo("ambientes", valor.replace(/\D/g, ""))}
+                  error={errores.ambientes}
+                  teclado="number-pad"
+                  placeholder="0"
+                />
+              </>
+            )}
+            <CampoFicha
+              etiqueta="Superficie total"
+              icono="expand-outline"
+              valor={form.superficieTotal}
+              onChange={(valor) => setCampo("superficieTotal", enmascararMonto(valor))}
+              error={errores.superficieTotal}
+              teclado="decimal-pad"
+              placeholder="120"
+              ayuda="En m². La coma separa los decimales."
+            />
+            <CampoFicha
+              etiqueta="Superficie cubierta"
+              icono="square-outline"
+              valor={form.superficieCubierta}
+              onChange={(valor) => setCampo("superficieCubierta", enmascararMonto(valor))}
+              error={errores.superficieCubierta}
+              teclado="decimal-pad"
+              placeholder="90"
+              ayuda="En m²."
+            />
+            <InterruptorFicha
+              etiqueta="Cochera"
+              detalle="Marcala solo si el inmueble tiene una."
+              valor={form.cochera}
+              onChange={(valor) => setCampo("cochera", valor)}
+            />
+          </TarjetaFicha>
+
+          <TarjetaFicha titulo="Pago">
+            <ChipsFicha
+              etiqueta="Moneda"
+              valor={form.moneda}
+              opciones={MONEDAS.map((valor) => ({ valor, etiqueta: valor }))}
+              onChange={(valor) => setCampo("moneda", valor)}
+            />
+            <CampoFicha
+              etiqueta="Precio total"
+              icono="cash-outline"
+              valor={form.precio}
+              onChange={(valor) => setCampo("precio", enmascararMonto(valor))}
+              error={errores.precio}
+              teclado="decimal-pad"
+              placeholder="15.000.000"
+              ayuda="Punto para los miles y coma para los centavos."
+            />
+            <CampoFicha
+              etiqueta="Entrega inicial"
+              icono="wallet-outline"
+              valor={form.entrega}
+              onChange={(valor) => setCampo("entrega", enmascararMonto(valor))}
+              error={errores.entrega}
+              teclado="decimal-pad"
+              placeholder="0"
+            />
+            <InterruptorFicha
+              etiqueta="Financiado en cuotas"
+              detalle="Las cuotas pendientes vencen cada mes a partir de la fecha que indiques."
+              valor={form.esFinanciado}
+              onChange={(valor) => setCampo("esFinanciado", valor)}
+            />
+            {form.esFinanciado ? (
+              <>
+                <CampoFicha
+                  etiqueta="Cantidad de cuotas"
+                  icono="list-outline"
+                  valor={form.cantidad}
+                  onChange={(valor) => setCampo("cantidad", valor.replace(/\D/g, ""))}
+                  error={errores.cantidad}
+                  teclado="number-pad"
+                  placeholder="12"
+                />
+                <CampoFicha
+                  etiqueta="Cuotas ya pagadas"
+                  icono="checkmark-circle-outline"
+                  valor={form.cuotasYaPagadas}
+                  onChange={(valor) => setCampo("cuotasYaPagadas", valor.replace(/\D/g, ""))}
+                  error={errores.cuotasYaPagadas}
+                  teclado="number-pad"
+                  placeholder="0"
+                  ayuda="Opcional. Si cargás 4 de 12, las primeras 4 quedan pagas y la fecha de abajo es el vencimiento de la cuota 5."
+                />
+                <CampoFicha
+                  etiqueta="Monto de la cuota"
+                  icono="pricetag-outline"
+                  valor={form.montoCuota}
+                  onChange={(valor) => setCampo("montoCuota", enmascararMonto(valor))}
+                  error={errores.montoCuota}
+                  teclado="decimal-pad"
+                  placeholder="250.000"
+                />
+              </>
+            ) : null}
+            <CampoFechaFicha
+              etiqueta={form.esFinanciado ? "Próximo vencimiento de cuota" : "Fecha de la operación"}
+              valor={form.fecha}
+              onChange={(valor) => setCampo("fecha", valor)}
+              error={errores.fecha}
+              ayuda={
+                form.esFinanciado
+                  ? "Es la fecha de la próxima cuota pendiente a vencer. Las siguientes suman un mes."
+                  : undefined
+              }
+            />
+          </TarjetaFicha>
+        </ScrollView>
+
+        <SafeAreaView edges={["bottom"]} style={estilos.pie}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={guardando}
+            onPress={() => void guardar()}
+            style={({ pressed }) => [estilos.guardar, (pressed || guardando) && estilos.guardarApagado]}
+          >
+            <Text style={estilos.guardarTexto}>{guardando ? "Guardando…" : "Guardar propiedad"}</Text>
+          </Pressable>
+        </SafeAreaView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+function Encabezado({ titulo, bajada, onVolver }: { titulo: string; bajada: string; onVolver: () => void }) {
+  return (
+    <View style={estilos.encabezado}>
+      <Pressable onPress={onVolver} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
+        <Ionicons name="chevron-back" size={26} color={formulario.texto} />
+      </Pressable>
+      <Text style={estilos.titulo}>{titulo}</Text>
+      <Text style={estilos.bajada}>{bajada}</Text>
+    </View>
+  );
+}
+
+const estilos = StyleSheet.create({
+  base: {
+    flex: 1,
+    backgroundColor: formulario.fondo,
+  },
+  flex: {
+    flex: 1,
+  },
+  contenido: {
+    paddingHorizontal: 20,
+    paddingTop: espacio.md,
+    paddingBottom: espacio.xl,
+    gap: espacio.lg,
+  },
+  encabezado: {
+    gap: 4,
+  },
+  titulo: {
+    fontSize: 28,
+    fontWeight: "700",
+    color: formulario.texto,
+    letterSpacing: -0.4,
+  },
+  bajada: {
+    fontSize: 15,
+    color: formulario.textoSuave,
+    lineHeight: 21,
+  },
+  opcional: {
+    color: formulario.textoSuave,
+    fontSize: 13,
+    marginTop: -8,
+  },
+  pie: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 12,
+    backgroundColor: formulario.fondo,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: formulario.borde,
+  },
+  guardar: {
+    minHeight: 54,
+    borderRadius: radio.md,
+    backgroundColor: formulario.verde,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  guardarApagado: {
+    opacity: 0.6,
+  },
+  guardarTexto: {
+    color: formulario.blanco,
+    fontSize: 17,
+    fontWeight: "700",
+  },
+});
