@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text } from "react-native";
 import { claveValida } from "../storage/secureAuth";
 import { useAuth } from "../context/AuthContext";
 import { PantallaBase } from "../components/PantallaBase";
@@ -57,8 +57,8 @@ export function AjustesScreen() {
   }
 
   return (
-    <PantallaBase sobrePestanas>
-      <Tarjeta>
+    <PantallaBase sobrePestanas conCasa>
+      <Tarjeta vidrio>
         <Text style={tipo.seccion}>Cómo se calcula “Al día”</Text>
         <Text style={tipo.cuerpo}>Al día: no hay cuotas ni impuestos vencidos sin pagar.</Text>
         <Text style={tipo.cuerpo}>Por vencer: hay alguno que vence hoy o dentro de los próximos 7 días.</Text>
@@ -70,19 +70,20 @@ export function AjustesScreen() {
 
       {auth.biometriaDisponible ? (
         <FilaInterruptor
+          vidrio
           etiqueta="Huella o rostro"
           detalle="Si falla o la cancelás, la clave sigue disponible."
           valor={auth.biometriaHabilitada}
           onChange={(valor) => void alCambiarBio(valor)}
         />
       ) : (
-        <Tarjeta>
+        <Tarjeta vidrio>
           <Text style={estilos.titulo}>Biometría</Text>
           <Text style={tipo.ayuda}>Configurá una huella o un rostro en el teléfono para poder activarla.</Text>
         </Tarjeta>
       )}
 
-      <View style={estilos.bloque}>
+      <Tarjeta vidrio>
         <Text style={tipo.seccion}>Cambiar clave</Text>
         <CampoTexto etiqueta="Clave actual" valor={actual} onChange={setActual} teclado="number-pad" seguro />
         <CampoTexto etiqueta="Clave nueva" valor={nueva} onChange={setNueva} teclado="number-pad" seguro />
@@ -96,16 +97,17 @@ export function AjustesScreen() {
         {error ? <Text style={estilos.error}>{error}</Text> : null}
         {mensaje ? <Text style={estilos.ok}>{mensaje}</Text> : null}
         <Boton titulo="Actualizar clave" onPress={() => void cambiar()} cargando={guardando} />
-      </View>
+      </Tarjeta>
 
       <Boton titulo="Bloquear ahora" variante="secundario" onPress={auth.bloquear} />
-      <Text style={tipo.ayuda}>Los datos de propiedades, impuestos y pagos quedan solo en este teléfono.</Text>
+      <Tarjeta vidrio>
+        <Text style={tipo.ayuda}>Los datos de propiedades, impuestos y pagos quedan solo en este teléfono.</Text>
+      </Tarjeta>
     </PantallaBase>
   );
 }
 
 const estilos = StyleSheet.create({
-  bloque: { gap: 12 },
   titulo: { fontSize: 16, fontWeight: "700", color: colores.tinta },
   error: { color: colores.atrasado, fontSize: 14 },
   ok: { color: colores.alDia, fontSize: 14, fontWeight: "700" },

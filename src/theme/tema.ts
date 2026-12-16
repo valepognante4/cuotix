@@ -89,6 +89,9 @@ export function coloresEstadoInicio(estado: EstadoCuenta): { texto: string; fond
 }
 
 /** Paleta de la ficha de propiedad. El resto de la app sigue con `colores`. */
+export const vidrioFondo = "rgba(255,251,245,0.9)";
+export const vidrioBorde = "rgba(255,255,255,0.7)";
+
 export const formulario = {
   fondo: "#F8EFE4",
   tarjeta: "#FFFBF5",

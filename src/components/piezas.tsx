@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { ETIQUETA_ESTADO_CUENTA, ETIQUETA_ESTADO_PROPIEDAD } from "../domain/format";
-import { colores, coloresEstado, espacio, radio, tipo } from "../theme/tema";
+import { colores, coloresEstado, espacio, radio, tipo, vidrioBorde, vidrioFondo } from "../theme/tema";
 import type { EstadoCuenta, EstadoPropiedad } from "../types/models";
 
 export function Marca({ clara = false }: { clara?: boolean }) {
@@ -21,8 +21,16 @@ export function Cargando({ claro = false }: { claro?: boolean }) {
   );
 }
 
-export function Tarjeta({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[estilos.tarjeta, style]}>{children}</View>;
+export function Tarjeta({
+  children,
+  style,
+  vidrio = false,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  vidrio?: boolean;
+}) {
+  return <View style={[estilos.tarjeta, vidrio && estilos.vidrio, style]}>{children}</View>;
 }
 
 export function Aviso({ texto, tono = "aviso" }: { texto: string; tono?: "aviso" | "alerta" }) {
@@ -39,14 +47,16 @@ export function Vacio({
   detalle,
   accion,
   onAccion,
+  vidrio = false,
 }: {
   titulo: string;
   detalle: string;
   accion?: string;
   onAccion?: () => void;
+  vidrio?: boolean;
 }) {
   return (
-    <Tarjeta>
+    <Tarjeta vidrio={vidrio}>
       <Text style={estilos.vacioTitulo}>{titulo}</Text>
       <Text style={tipo.ayuda}>{detalle}</Text>
       {accion && onAccion ? (
@@ -94,10 +104,18 @@ export function BadgeEstadoPropiedad({ estado }: { estado: EstadoPropiedad }) {
   );
 }
 
-export function AccionHeader({ etiqueta, onPress }: { etiqueta: string; onPress: () => void }) {
+export function AccionHeader({
+  etiqueta,
+  onPress,
+  clara = false,
+}: {
+  etiqueta: string;
+  onPress: () => void;
+  clara?: boolean;
+}) {
   return (
     <Pressable onPress={onPress} hitSlop={8} style={estilos.accionHeader}>
-      <Text style={estilos.accionHeaderTexto}>{etiqueta}</Text>
+      <Text style={[estilos.accionHeaderTexto, clara && estilos.accionHeaderClara]}>{etiqueta}</Text>
     </Pressable>
   );
 }
@@ -152,6 +170,11 @@ const estilos = StyleSheet.create({
     borderColor: colores.linea,
     padding: espacio.lg,
     gap: espacio.sm,
+  },
+  vidrio: {
+    backgroundColor: vidrioFondo,
+    borderColor: vidrioBorde,
+    borderRadius: 20,
   },
   aviso: {
     borderRadius: radio.sm,
@@ -212,5 +235,8 @@ const estilos = StyleSheet.create({
     color: colores.acento,
     fontWeight: "700",
     fontSize: 16,
+  },
+  accionHeaderClara: {
+    color: "#FFFFFF",
   },
 });

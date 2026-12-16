@@ -9,7 +9,7 @@ import { PantallaBase } from "../components/PantallaBase";
 import { Boton } from "../components/controles";
 import { Aviso, BadgeEstadoCuenta, BadgeEstadoPropiedad, FilaDato, Tarjeta, Vacio } from "../components/piezas";
 import { uriDeFoto } from "../storage/fotos";
-import { colores, espacio, radio, tipo } from "../theme/tema";
+import { colores, espacio, radio, tipo, vidrioBorde, vidrioFondo } from "../theme/tema";
 import type { Moneda, Propiedad } from "../types/models";
 import type { RootStackParamList } from "../navigation/types";
 
@@ -41,8 +41,8 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
 
   if (!propiedad || !resumen) {
     return (
-      <PantallaBase>
-        <Vacio titulo="No encontramos esa propiedad" detalle="Puede haber sido eliminada." />
+      <PantallaBase conCasa>
+        <Vacio vidrio titulo="No encontramos esa propiedad" detalle="Puede haber sido eliminada." />
       </PantallaBase>
     );
   }
@@ -78,6 +78,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
 
   return (
     <PantallaBase
+      conCasa
       pie={
         <View style={estilos.pie}>
           <View style={estilos.flex}>
@@ -97,6 +98,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
       }
     >
       {fotoUri ? <Image source={{ uri: fotoUri }} style={estilos.foto} /> : null}
+      <View style={estilos.caja}>
       <Text style={tipo.ayuda}>{propiedad.direccion}</Text>
       <Text style={estilos.operacion}>
         {ETIQUETA_OPERACION[propiedad.tipoOperacion]}
@@ -113,6 +115,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           <BadgeEstadoCuenta estado={resumen.estado} />
         </View>
       </View>
+      </View>
 
       {resumen.planIncompleto ? (
         <Aviso tono="alerta" texto="Falta el plan de cuotas: cantidad, monto o próximo vencimiento." />
@@ -123,7 +126,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
         />
       ) : null}
 
-      <Tarjeta>
+      <Tarjeta vidrio>
         <FilaDato etiqueta="Precio" valor={formatoMoneda(propiedad.precioTotal, propiedad.moneda)} />
         <FilaDato etiqueta="Entrega inicial" valor={formatoMoneda(propiedad.entregaInicial, propiedad.moneda)} />
         <FilaDato etiqueta="Financiado" valor={propiedad.esFinanciado ? "Sí" : "No"} />
@@ -145,7 +148,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
       </Tarjeta>
 
       {propiedad.notas.trim() ? (
-        <Tarjeta>
+        <Tarjeta vidrio>
           <Text style={tipo.seccion}>Notas</Text>
           <Text style={tipo.cuerpo}>{propiedad.notas}</Text>
         </Tarjeta>
@@ -308,18 +311,33 @@ const estilos = StyleSheet.create({
     backgroundColor: colores.superficie,
   },
   header: { paddingHorizontal: 4 },
-  headerTexto: { color: colores.acento, fontWeight: "700", fontSize: 16 },
+  headerTexto: { color: "#FFFFFF", fontWeight: "700", fontSize: 16 },
+  caja: {
+    backgroundColor: vidrioFondo,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: vidrioBorde,
+    padding: 16,
+    gap: espacio.sm,
+  },
   operacion: { color: colores.tinta, fontWeight: "700", fontSize: 15 },
   estados: { flexDirection: "row", gap: espacio.lg },
   flex: { flex: 1, gap: espacio.sm },
-  bloque: { gap: espacio.sm },
+  bloque: {
+    gap: espacio.sm,
+    backgroundColor: vidrioFondo,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: vidrioBorde,
+    padding: 16,
+  },
   item: {
     flexDirection: "row",
     gap: espacio.md,
-    backgroundColor: colores.superficie,
-    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.72)",
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: colores.linea,
+    borderColor: "rgba(255,255,255,0.9)",
     padding: espacio.md,
   },
   itemTitulo: { color: colores.tinta, fontWeight: "700", fontSize: 15 },

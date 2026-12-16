@@ -10,7 +10,7 @@ import { useCartera } from "../hooks/useCartera";
 import { PantallaBase } from "../components/PantallaBase";
 import { TarjetaPropiedad } from "../components/listas";
 import { AccionHeader, Vacio } from "../components/piezas";
-import { colores, coloresEstado, espacio, radio } from "../theme/tema";
+import { colores, coloresEstado, espacio, radio, vidrioBorde, vidrioFondo } from "../theme/tema";
 import { ESTADOS_CUENTA, type EstadoCuenta } from "../types/models";
 import type { PropiedadesStackParamList, RootStackParamList } from "../navigation/types";
 
@@ -33,7 +33,9 @@ export function PropiedadesScreen({ navigation, route }: Props) {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: () => <AccionHeader etiqueta="Agregar" onPress={() => navigation.navigate("PropiedadForm", {})} />,
+      headerRight: () => (
+        <AccionHeader etiqueta="Agregar" clara onPress={() => navigation.navigate("PropiedadForm", {})} />
+      ),
     });
   }, [navigation]);
 
@@ -48,7 +50,7 @@ export function PropiedadesScreen({ navigation, route }: Props) {
   });
 
   return (
-    <PantallaBase sobrePestanas>
+    <PantallaBase sobrePestanas conCasa>
       <View style={estilos.filtros}>
         <Chip etiqueta="Todas" activo={filtro === "todas"} onPress={() => aplicarFiltro("todas")} />
         {ESTADOS_CUENTA.map((estado) => (
@@ -67,10 +69,11 @@ export function PropiedadesScreen({ navigation, route }: Props) {
           titulo="Sin propiedades"
           detalle="La primera ficha puede ser una compra financiada o una venta."
           accion="Agregar propiedad"
+          vidrio
           onAccion={() => navigation.navigate("PropiedadForm", {})}
         />
       ) : ordenadas.length === 0 ? (
-        <Vacio titulo="Nada en este filtro" detalle="Probá con Todas para ver el resto de la cartera." />
+        <Vacio vidrio titulo="Nada en este filtro" detalle="Probá con Todas para ver el resto de la cartera." />
       ) : (
         ordenadas.map((propiedad) => (
           <TarjetaPropiedad
@@ -117,10 +120,10 @@ const estilos = StyleSheet.create({
   chip: {
     borderRadius: radio.pill,
     borderWidth: 1,
-    borderColor: colores.linea,
-    backgroundColor: colores.superficie,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderColor: vidrioBorde,
+    backgroundColor: vidrioFondo,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
   chipTexto: {
     color: colores.tinta,

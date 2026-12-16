@@ -49,9 +49,21 @@ const opcionesEncabezado = {
   statusBarTranslucent: true,
 };
 
+const opcionesSobreFoto = {
+  headerTransparent: true,
+  headerStyle: { backgroundColor: "transparent" },
+  headerShadowVisible: false,
+  headerTintColor: "#FFFFFF",
+  headerTitleStyle: { fontWeight: "700" as const, fontSize: 17, color: "#FFFFFF" },
+  headerBackButtonDisplayMode: "minimal" as const,
+  contentStyle: { backgroundColor: "transparent" },
+  statusBarTranslucent: true,
+  statusBarStyle: "light" as const,
+};
+
 function PropiedadesNav() {
   return (
-    <StackPropiedades.Navigator screenOptions={opcionesEncabezado}>
+    <StackPropiedades.Navigator screenOptions={opcionesSobreFoto}>
       <StackPropiedades.Screen name="Lista" component={PropiedadesScreen} options={{ title: "Propiedades" }} />
     </StackPropiedades.Navigator>
   );
@@ -59,7 +71,7 @@ function PropiedadesNav() {
 
 function VencimientosNav() {
   return (
-    <StackVencimientos.Navigator screenOptions={opcionesEncabezado}>
+    <StackVencimientos.Navigator screenOptions={opcionesSobreFoto}>
       <StackVencimientos.Screen name="Lista" component={VencimientosScreen} options={{ title: "Vencimientos" }} />
     </StackVencimientos.Navigator>
   );
@@ -67,7 +79,7 @@ function VencimientosNav() {
 
 function AjustesNav() {
   return (
-    <StackAjustes.Navigator screenOptions={opcionesEncabezado}>
+    <StackAjustes.Navigator screenOptions={opcionesSobreFoto}>
       <StackAjustes.Screen name="Panel" component={AjustesScreen} options={{ title: "Ajustes" }} />
     </StackAjustes.Navigator>
   );
@@ -139,7 +151,7 @@ export function Navegacion() {
           component={Pestanas}
           options={{ headerShown: false, statusBarTranslucent: true }}
         />
-        <Stack.Screen name="PropiedadDetalle" component={PropiedadDetalleScreen} options={{ title: "Propiedad" }} />
+        <Stack.Screen name="PropiedadDetalle" component={PropiedadDetalleScreen} options={{ title: "Propiedad", ...opcionesSobreFoto }} />
         <Stack.Screen
           name="PropiedadForm"
           component={PropiedadFormScreen}

@@ -54,8 +54,8 @@ type Props = CompositeScreenProps<
 
 function saludo(ahora = new Date()): string {
   const hora = ahora.getHours();
-  if (hora < 12) return "Buenos días";
-  if (hora < 19) return "Buenas tardes";
+  if (hora >= 6 && hora < 12) return "Buenos días";
+  if (hora >= 12 && hora < 20) return "Buenas tardes";
   return "Buenas noches";
 }
 
@@ -182,7 +182,7 @@ export function ResumenScreen({ navigation }: Props) {
 
   const barra = (
     <BarraInicio
-      paddingSuperior={insets.top + 8}
+      paddingSuperior={Math.max(insets.top, 24) + 18}
       onBloquear={auth.bloquear}
       onAjustes={() => navigation.navigate("Ajustes")}
     />
@@ -371,28 +371,34 @@ function BarraInicio({
 }) {
   return (
     <View style={[estilos.barra, { paddingTop: paddingSuperior }]}>
-      <View style={estilos.flex}>
-        <Text style={estilos.saludo}>{saludo()}</Text>
-        <Text style={estilos.bajada}>Estado de tus cuentas</Text>
+      <View style={estilos.saludoBloque}>
+        <Text style={estilos.saludo} numberOfLines={1}>
+          {saludo()}
+        </Text>
+        <Text style={estilos.bajada} numberOfLines={1}>
+          Estado de tus cuentas
+        </Text>
       </View>
-      <Pressable
-        onPress={onBloquear}
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel="Bloquear"
-        style={estilos.icono}
-      >
-        <Ionicons name="lock-closed-outline" size={22} color={formulario.blanco} />
-      </Pressable>
-      <Pressable
-        onPress={onAjustes}
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel="Ajustes"
-        style={estilos.icono}
-      >
-        <Ionicons name="settings-outline" size={22} color={formulario.blanco} />
-      </Pressable>
+      <View style={estilos.iconos}>
+        <Pressable
+          onPress={onBloquear}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Bloquear"
+          style={estilos.icono}
+        >
+          <Ionicons name="lock-closed-outline" size={22} color={formulario.blanco} />
+        </Pressable>
+        <Pressable
+          onPress={onAjustes}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Ajustes"
+          style={estilos.icono}
+        >
+          <Ionicons name="settings-outline" size={22} color={formulario.blanco} />
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -478,10 +484,22 @@ const estilos = StyleSheet.create({
   },
   barra: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
+    alignItems: "flex-start",
+    gap: 12,
     paddingHorizontal: 20,
     paddingBottom: 12,
+    zIndex: 2,
+  },
+  saludoBloque: {
+    flex: 1,
+    minWidth: 0,
+    paddingTop: 2,
+  },
+  iconos: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 0,
+    gap: 8,
   },
   saludo: {
     color: formulario.blanco,

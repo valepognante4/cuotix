@@ -2,7 +2,7 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { ETIQUETA_ESTADO_CUENTA, ETIQUETA_OPERACION, formatoFecha, formatoMoneda, textoPlazo } from "../domain/format";
-import { colores, coloresEstado, espacio, formulario, radio, tipo } from "../theme/tema";
+import { colores, coloresEstado, espacio, formulario, radio, tipo, vidrioBorde, vidrioFondo } from "../theme/tema";
 import { uriDeFoto } from "../storage/fotos";
 import type { Obligacion } from "../domain/estadoCuenta";
 import type { ResumenPropiedad } from "../domain/estadoCuenta";
@@ -165,10 +165,10 @@ export function FilaObligacion({
 
 const estilos = StyleSheet.create({
   tarjeta: {
-    backgroundColor: colores.superficie,
-    borderRadius: radio.md,
+    backgroundColor: vidrioFondo,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colores.linea,
+    borderColor: vidrioBorde,
     padding: espacio.lg,
     gap: espacio.sm,
   },

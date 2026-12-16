@@ -7,7 +7,7 @@ import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { PantallaBase } from "../components/PantallaBase";
 import { Vacio } from "../components/piezas";
-import { colores, espacio, radio } from "../theme/tema";
+import { colores, espacio, vidrioBorde, vidrioFondo } from "../theme/tema";
 import type { RootStackParamList, VencimientosStackParamList } from "../navigation/types";
 
 type Props = CompositeScreenProps<
@@ -21,9 +21,10 @@ export function VencimientosScreen({ navigation }: Props) {
   const items = proximosVencimientos(datos, cartera.hoy, 200);
 
   return (
-    <PantallaBase sobrePestanas>
+    <PantallaBase sobrePestanas conCasa>
       {items.length === 0 ? (
         <Vacio
+          vidrio
           titulo="Sin vencimientos"
           detalle="Cuando haya cuotas pendientes, van a aparecer acá ordenadas por fecha."
         />
@@ -58,11 +59,11 @@ const estilos = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: espacio.md,
-    backgroundColor: colores.superficie,
-    borderRadius: radio.md,
+    backgroundColor: vidrioFondo,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colores.linea,
-    padding: espacio.md,
+    borderColor: vidrioBorde,
+    padding: 16,
   },
   presionada: {
     opacity: 0.82,

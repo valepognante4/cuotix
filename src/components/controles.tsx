@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { dateAISO, hoyISO, isoADate } from "../domain/fechas";
 import { enmascararFecha, fechaCortaAISO, fechaISOaCorta } from "../domain/format";
-import { colores, espacio, radio, tipo } from "../theme/tema";
+import { colores, espacio, radio, tipo, vidrioBorde, vidrioFondo } from "../theme/tema";
 
 type BotonProps = {
   titulo: string;
@@ -186,9 +186,15 @@ type InterruptorProps = {
   onChange: (valor: boolean) => void;
 };
 
-export function FilaInterruptor({ etiqueta, detalle, valor, onChange }: InterruptorProps) {
+export function FilaInterruptor({
+  etiqueta,
+  detalle,
+  valor,
+  onChange,
+  vidrio = false,
+}: InterruptorProps & { vidrio?: boolean }) {
   return (
-    <View style={estilos.interruptor}>
+    <View style={[estilos.interruptor, vidrio && estilos.interruptorVidrio]}>
       <View style={estilos.flex}>
         <Text style={estilos.interruptorTitulo}>{etiqueta}</Text>
         {detalle ? <Text style={tipo.ayuda}>{detalle}</Text> : null}
@@ -319,6 +325,11 @@ const estilos = StyleSheet.create({
     borderWidth: 1,
     borderColor: colores.linea,
     padding: espacio.lg,
+  },
+  interruptorVidrio: {
+    backgroundColor: vidrioFondo,
+    borderColor: vidrioBorde,
+    borderRadius: 20,
   },
   interruptorTitulo: {
     fontSize: 16,
