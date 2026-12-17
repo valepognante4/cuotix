@@ -21,7 +21,7 @@ export function VencimientosScreen({ navigation }: Props) {
   const items = proximosVencimientos(datos, cartera.hoy, 200);
 
   return (
-    <PantallaBase sobrePestanas conCasa>
+    <PantallaBase sobrePestanas velo>
       {items.length === 0 ? (
         <Vacio
           vidrio

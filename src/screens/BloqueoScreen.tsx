@@ -5,6 +5,7 @@ import * as Haptics from "expo-haptics";
 import { useAuth } from "../context/AuthContext";
 import { useDatos } from "../context/DatosContext";
 import { PuntosClave, TecladoNumerico } from "../components/TecladoNumerico";
+import { FondoCasa } from "../components/FondoCasa";
 import { Marca } from "../components/piezas";
 import { colores, espacio } from "../theme/tema";
 
@@ -78,7 +79,9 @@ export function BloqueoScreen() {
   }
 
   return (
-    <SafeAreaView style={estilos.base} edges={["top", "bottom", "left", "right"]}>
+    <View style={estilos.base}>
+      <FondoCasa />
+      <SafeAreaView style={estilos.contenido} edges={["top", "bottom", "left", "right"]}>
       <View style={estilos.cabecera}>
         <Marca />
         <Text style={estilos.nombre}>Cuotix</Text>
@@ -114,7 +117,8 @@ export function BloqueoScreen() {
           <Text style={estilos.olvidoTexto}>Olvidé mi clave</Text>
         </Pressable>
       </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -122,6 +126,10 @@ const estilos = StyleSheet.create({
   base: {
     flex: 1,
     backgroundColor: colores.bloqueo,
+  },
+  contenido: {
+    flex: 1,
+    backgroundColor: "transparent",
     paddingBottom: 8,
   },
   cabecera: {

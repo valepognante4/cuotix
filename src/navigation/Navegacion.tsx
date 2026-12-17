@@ -1,8 +1,10 @@
+import type { ComponentProps } from "react";
 import { NavigationContainer, DefaultTheme } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AjustesScreen } from "../screens/AjustesScreen";
 import { ImpuestoFormScreen } from "../screens/ImpuestoFormScreen";
 import { PagoFormScreen } from "../screens/PagoFormScreen";
@@ -12,6 +14,7 @@ import { PropiedadesScreen } from "../screens/PropiedadesScreen";
 import { ResumenScreen } from "../screens/ResumenScreen";
 import { VencimientosScreen } from "../screens/VencimientosScreen";
 import { colores, formulario } from "../theme/tema";
+import { ALTO_MENU, APARTADOS, CapaRecorrido, RecorridoProvider, useRecorrido } from "../ui/recorrido";
 import type {
   AjustesStackParamList,
   PropiedadesStackParamList,
@@ -63,44 +66,71 @@ const opcionesSobreFoto = {
 
 function PropiedadesNav() {
   return (
-    <StackPropiedades.Navigator screenOptions={opcionesSobreFoto}>
-      <StackPropiedades.Screen name="Lista" component={PropiedadesScreen} options={{ title: "Propiedades" }} />
-    </StackPropiedades.Navigator>
+    <CapaRecorrido>
+      <StackPropiedades.Navigator screenOptions={opcionesSobreFoto}>
+        <StackPropiedades.Screen name="Lista" component={PropiedadesScreen} options={{ title: "Propiedades" }} />
+      </StackPropiedades.Navigator>
+    </CapaRecorrido>
   );
 }
 
 function VencimientosNav() {
   return (
-    <StackVencimientos.Navigator screenOptions={opcionesSobreFoto}>
-      <StackVencimientos.Screen name="Lista" component={VencimientosScreen} options={{ title: "Vencimientos" }} />
-    </StackVencimientos.Navigator>
+    <CapaRecorrido>
+      <StackVencimientos.Navigator screenOptions={opcionesSobreFoto}>
+        <StackVencimientos.Screen name="Lista" component={VencimientosScreen} options={{ title: "Vencimientos" }} />
+      </StackVencimientos.Navigator>
+    </CapaRecorrido>
   );
 }
 
 function AjustesNav() {
   return (
-    <StackAjustes.Navigator screenOptions={opcionesSobreFoto}>
-      <StackAjustes.Screen name="Panel" component={AjustesScreen} options={{ title: "Ajustes" }} />
-    </StackAjustes.Navigator>
+    <CapaRecorrido>
+      <StackAjustes.Navigator screenOptions={opcionesSobreFoto}>
+        <StackAjustes.Screen name="Panel" component={AjustesScreen} options={{ title: "Ajustes" }} />
+      </StackAjustes.Navigator>
+    </CapaRecorrido>
+  );
+}
+
+function InicioConRecorrido(props: ComponentProps<typeof ResumenScreen>) {
+  return (
+    <CapaRecorrido>
+      <ResumenScreen {...props} />
+    </CapaRecorrido>
   );
 }
 
 function Pestanas() {
+  const insets = useSafeAreaInsets();
+  const recorrido = useRecorrido();
   return (
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
+        animation: "none",
         tabBarActiveTintColor: formulario.verde,
         tabBarInactiveTintColor: formulario.textoSuave,
-        tabBarStyle: estilos.barra,
+        tabBarStyle: [
+          estilos.barra,
+          { height: ALTO_MENU + insets.bottom, paddingBottom: Math.max(insets.bottom, 8) },
+        ],
         tabBarLabelStyle: estilos.etiqueta,
         tabBarItemStyle: estilos.item,
-        sceneStyle: { backgroundColor: colores.fondo },
+        sceneStyle: { backgroundColor: "transparent" },
       }}
+      screenListeners={({ navigation, route }) => ({
+        tabPress: (evento) => {
+          evento.preventDefault();
+          const indice = APARTADOS.indexOf(route.name);
+          recorrido.pedir(indice, () => navigation.navigate(route.name));
+        },
+      })}
     >
       <Tab.Screen
         name="Inicio"
-        component={ResumenScreen}
+        component={InicioConRecorrido}
         options={{
           tabBarLabel: "Inicio",
           tabBarIcon: ({ color, size, focused }) => (
@@ -142,13 +172,21 @@ function Pestanas() {
   );
 }
 
+function Principal() {
+  return (
+    <RecorridoProvider>
+      <Pestanas />
+    </RecorridoProvider>
+  );
+}
+
 export function Navegacion() {
   return (
     <NavigationContainer theme={tema}>
       <Stack.Navigator screenOptions={opcionesEncabezado}>
         <Stack.Screen
           name="Principal"
-          component={Pestanas}
+          component={Principal}
           options={{ headerShown: false, statusBarTranslucent: true }}
         />
         <Stack.Screen name="PropiedadDetalle" component={PropiedadDetalleScreen} options={{ title: "Propiedad", ...opcionesSobreFoto }} />
@@ -174,6 +212,10 @@ export function Navegacion() {
 
 const estilos = StyleSheet.create({
   barra: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: formulario.tarjeta,
     borderTopColor: formulario.borde,
     borderTopWidth: StyleSheet.hairlineWidth,

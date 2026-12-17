@@ -50,7 +50,7 @@ export function PropiedadesScreen({ navigation, route }: Props) {
   });
 
   return (
-    <PantallaBase sobrePestanas conCasa>
+    <PantallaBase sobrePestanas velo>
       <View style={estilos.filtros}>
         <Chip etiqueta="Todas" activo={filtro === "todas"} onPress={() => aplicarFiltro("todas")} />
         {ESTADOS_CUENTA.map((estado) => (

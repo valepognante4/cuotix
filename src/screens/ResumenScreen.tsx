@@ -1,15 +1,4 @@
-import { useEffect, useRef } from "react";
-import {
-  AccessibilityInfo,
-  Animated,
-  Easing,
-  Image,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
@@ -25,27 +14,11 @@ import { ordenarPropiedades, proximosVencimientos, resumenDelMes } from "../doma
 import { TarjetaPropiedadInicio } from "../components/listas";
 import { Aviso } from "../components/piezas";
 import { coloresEstado, espacio, formulario } from "../theme/tema";
-import { alTerminarApertura } from "../ui/apertura";
+import { ALTO_MENU, useRecorrido } from "../ui/recorrido";
 import type { EstadoCuenta, Moneda } from "../types/models";
 import type { RootStackParamList, TabParamList } from "../navigation/types";
 
-const casaNoche = require("../../assets/casa-noche.jpg");
-
 const ALTO_CON_PROPIEDADES = 220;
-const OSCURIDAD_INICIAL = 0.82;
-
-let vacioYaVisto = false;
-let reducirMovimiento = false;
-let reducirConocido = false;
-
-AccessibilityInfo.isReduceMotionEnabled()
-  .then((valor) => {
-    reducirMovimiento = valor;
-    reducirConocido = true;
-  })
-  .catch(() => {
-    reducirConocido = true;
-  });
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, "Inicio">,
@@ -59,16 +32,12 @@ function saludo(ahora = new Date()): string {
   return "Buenas noches";
 }
 
-function aplicarFinal(oscuridad: Animated.Value, escala: Animated.Value, panel: Animated.Value) {
-  oscuridad.setValue(0);
-  escala.setValue(1);
-  panel.setValue(0);
-}
-
 export function ResumenScreen({ navigation }: Props) {
   const auth = useAuth();
+  const recorrido = useRecorrido();
   const enfocado = useIsFocused();
   const insets = useSafeAreaInsets();
+  const aireMenu = insets.bottom + ALTO_MENU;
   const { datos, errorCarga } = useDatos();
   const cartera = useCartera();
   const { general } = cartera;
@@ -77,131 +46,33 @@ export function ResumenScreen({ navigation }: Props) {
   const proximo = proximosVencimientos(datos, cartera.hoy)[0];
   const hayPropiedades = datos.propiedades.length > 0;
 
-  const estaticaEscala = useRef(new Animated.Value(1)).current;
-  const estaticaOscuridad = useRef(new Animated.Value(0)).current;
-  const oscuridad = useRef(new Animated.Value(vacioYaVisto ? 0 : OSCURIDAD_INICIAL)).current;
-  const escala = useRef(new Animated.Value(vacioYaVisto ? 1 : 1.08)).current;
-  const panel = useRef(new Animated.Value(vacioYaVisto ? 0 : 28)).current;
-  const tarjetaOpacidad = useRef(
-    panel.interpolate({
-      inputRange: [0, 28],
-      outputRange: [1, 0],
-    }),
-  ).current;
-  const corrida = useRef<Animated.CompositeAnimation | null>(null);
-
-  useEffect(() => {
-    const suscripcion = AccessibilityInfo.addEventListener("reduceMotionChanged", (valor) => {
-      reducirMovimiento = valor;
-      reducirConocido = true;
-      if (!valor || hayPropiedades) return;
-      corrida.current?.stop();
-      aplicarFinal(oscuridad, escala, panel);
-      vacioYaVisto = true;
-    });
-    return () => suscripcion.remove();
-  }, [escala, hayPropiedades, oscuridad, panel]);
-
-  useEffect(() => {
-    if (hayPropiedades) return;
-    let vigente = true;
-
-    const movimientoListo = new Promise<boolean>((resolver) => {
-      if (reducirConocido) {
-        resolver(reducirMovimiento);
-        return;
-      }
-      AccessibilityInfo.isReduceMotionEnabled()
-        .then((valor) => {
-          reducirMovimiento = valor;
-          reducirConocido = true;
-          resolver(valor);
-        })
-        .catch(() => {
-          reducirConocido = true;
-          resolver(false);
-        });
-    });
-
-    movimientoListo.then((reducir) => {
-      if (!vigente || !reducir) return;
-      corrida.current?.stop();
-      aplicarFinal(oscuridad, escala, panel);
-      vacioYaVisto = true;
-    });
-
-    const empezar = () => {
-      movimientoListo.then((reducir) => {
-        if (!vigente) return;
-        if (reducir || vacioYaVisto) {
-          aplicarFinal(oscuridad, escala, panel);
-          vacioYaVisto = true;
-          return;
-        }
-        vacioYaVisto = true;
-        corrida.current = Animated.parallel([
-          Animated.timing(oscuridad, {
-            toValue: 0,
-            duration: 1200,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: true,
-          }),
-          Animated.timing(escala, {
-            toValue: 1,
-            duration: 1200,
-            easing: Easing.out(Easing.quad),
-            useNativeDriver: true,
-          }),
-          Animated.timing(panel, {
-            toValue: 0,
-            duration: 700,
-            delay: 160,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: true,
-          }),
-        ]);
-        corrida.current.start();
-      });
-    };
-
-    const cancelarEspera = alTerminarApertura(empezar);
-    return () => {
-      vigente = false;
-      cancelarEspera();
-      corrida.current?.stop();
-    };
-  }, [escala, hayPropiedades, oscuridad, panel]);
-
   function agregar() {
     navigation.navigate("PropiedadForm", {});
   }
 
   function irAPropiedades(filtro: EstadoCuenta) {
-    navigation.navigate("Propiedades", { screen: "Lista", params: { filtro } });
+    recorrido.pedir(1, () => navigation.navigate("Propiedades", { screen: "Lista", params: { filtro } }));
   }
 
-  const barra = (
-    <BarraInicio
-      paddingSuperior={Math.max(insets.top, 24) + 18}
-      onBloquear={auth.bloquear}
-      onAjustes={() => navigation.navigate("Ajustes")}
-    />
-  );
+  const barra = <BarraInicio paddingSuperior={Math.max(insets.top, 24) + 18} onBloquear={auth.bloquear} />;
 
   return (
     <View style={estilos.base}>
       {enfocado ? <StatusBar style="light" /> : null}
+      <LinearGradient
+        pointerEvents="none"
+        colors={["rgba(8,16,12,0.72)", "rgba(8,16,12,0.28)", "rgba(8,16,12,0)"]}
+        locations={[0, 0.42, 1]}
+        style={estilos.scrim}
+      />
 
       {hayPropiedades ? (
       <ScrollView
         contentInsetAdjustmentBehavior="never"
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: 96 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: aireMenu + 88 }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={estilos.fotoRecorte}>
-          <FotoFondo escala={estaticaEscala} oscuridad={estaticaOscuridad} amplio={false} />
-          {barra}
-        </View>
+        <View style={estilos.fotoRecorte}>{barra}</View>
           <View style={estilos.hoja}>
             {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
             <View style={estilos.cuerpo}>
@@ -279,17 +150,14 @@ export function ResumenScreen({ navigation }: Props) {
         </ScrollView>
       ) : (
         <View style={estilos.flex}>
-          <FotoFondo escala={escala} oscuridad={oscuridad} amplio />
           {barra}
           <ScrollView
             style={estilos.flex}
             contentInsetAdjustmentBehavior="never"
-            contentContainerStyle={estilos.vacioScroll}
+            contentContainerStyle={[estilos.vacioScroll, { paddingBottom: aireMenu + 24 }]}
             showsVerticalScrollIndicator={false}
           >
-            <Animated.View
-              style={[estilos.vidrio, { opacity: tarjetaOpacidad, transform: [{ translateY: panel }] }]}
-            >
+            <View style={estilos.vidrio}>
               {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
               <Text style={estilos.vacioTitulo}>Todavía no hay propiedades</Text>
               <Text style={estilos.vacioDetalle}>
@@ -302,7 +170,7 @@ export function ResumenScreen({ navigation }: Props) {
               >
                 <Text style={estilos.botonTexto}>Agregar propiedad</Text>
               </Pressable>
-            </Animated.View>
+            </View>
           </ScrollView>
         </View>
       )}
@@ -312,7 +180,7 @@ export function ResumenScreen({ navigation }: Props) {
           accessibilityRole="button"
           accessibilityLabel="Agregar propiedad"
           onPress={agregar}
-          style={estilos.flotante}
+          style={[estilos.flotante, { bottom: aireMenu + 16 }]}
         >
           <Ionicons name="add" size={30} color={formulario.blanco} />
         </Pressable>
@@ -321,54 +189,7 @@ export function ResumenScreen({ navigation }: Props) {
   );
 }
 
-function FotoFondo({
-  escala,
-  oscuridad,
-  amplio,
-}: {
-  escala: Animated.Value;
-  oscuridad: Animated.Value;
-  amplio: boolean;
-}) {
-  return (
-    <View style={amplio ? estilos.fotoLlena : StyleSheet.absoluteFill} pointerEvents="none">
-      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ scale: escala }] }]}>
-        <Image
-          source={casaNoche}
-          style={StyleSheet.absoluteFill}
-          resizeMode="cover"
-          accessible={false}
-          accessibilityIgnoresInvertColors
-        />
-      </Animated.View>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, estilos.velo, { opacity: oscuridad }]} />
-      {amplio ? (
-        <LinearGradient
-          pointerEvents="none"
-          colors={["rgba(8,16,12,0.58)", "rgba(8,16,12,0.24)", "rgba(8,16,12,0.48)"]}
-          locations={[0, 0.46, 1]}
-          style={StyleSheet.absoluteFill}
-        />
-      ) : (
-        <LinearGradient
-          pointerEvents="none"
-          colors={["rgba(8,16,12,0.78)", "rgba(8,16,12,0)"]}
-          style={estilos.degrade}
-        />
-      )}
-    </View>
-  );
-}
-
-function BarraInicio({
-  paddingSuperior,
-  onBloquear,
-  onAjustes,
-}: {
-  paddingSuperior: number;
-  onBloquear: () => void;
-  onAjustes: () => void;
-}) {
+function BarraInicio({ paddingSuperior, onBloquear }: { paddingSuperior: number; onBloquear: () => void }) {
   return (
     <View style={[estilos.barra, { paddingTop: paddingSuperior }]}>
       <View style={estilos.saludoBloque}>
@@ -379,26 +200,15 @@ function BarraInicio({
           Estado de tus cuentas
         </Text>
       </View>
-      <View style={estilos.iconos}>
-        <Pressable
-          onPress={onBloquear}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Bloquear"
-          style={estilos.icono}
-        >
-          <Ionicons name="lock-closed-outline" size={22} color={formulario.blanco} />
-        </Pressable>
-        <Pressable
-          onPress={onAjustes}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Ajustes"
-          style={estilos.icono}
-        >
-          <Ionicons name="settings-outline" size={22} color={formulario.blanco} />
-        </Pressable>
-      </View>
+      <Pressable
+        onPress={onBloquear}
+        hitSlop={10}
+        accessibilityRole="button"
+        accessibilityLabel="Bloquear"
+        style={estilos.icono}
+      >
+        <Ionicons name="lock-closed-outline" size={22} color={formulario.blanco} />
+      </Pressable>
     </View>
   );
 }
@@ -457,30 +267,18 @@ function BloqueMoneda({
 const estilos = StyleSheet.create({
   base: {
     flex: 1,
-    backgroundColor: formulario.fondo,
+    backgroundColor: "transparent",
+  },
+  scrim: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 280,
   },
   flex: { flex: 1 },
   fotoRecorte: {
     height: ALTO_CON_PROPIEDADES,
-    overflow: "hidden",
-  },
-  fotoLlena: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    overflow: "hidden",
-  },
-  velo: {
-    backgroundColor: "#000000",
-  },
-  degrade: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 168,
   },
   barra: {
     flexDirection: "row",
@@ -494,12 +292,6 @@ const estilos = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     paddingTop: 2,
-  },
-  iconos: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexShrink: 0,
-    gap: 8,
   },
   saludo: {
     color: formulario.blanco,

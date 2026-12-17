@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
-import { SafeAreaView, type Edges } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets, type Edges } from "react-native-safe-area-context";
 import { colores, espacio } from "../theme/tema";
-import { FondoCasa } from "./FondoCasa";
+import { ALTO_MENU } from "../ui/recorrido";
+import { FondoCasa, VeloFoto } from "./FondoCasa";
 
 type Props = {
   children: ReactNode;
@@ -11,8 +12,10 @@ type Props = {
   incluirTope?: boolean;
   /** La pantalla está sobre la barra inferior: no suma el inset del sistema y deja aire para el último elemento. */
   sobrePestanas?: boolean;
-  /** Foto de la casa a pantalla completa, con el contenido debajo de un encabezado transparente. */
+  /** Foto propia, para pantallas fuera del recorrido del menú. */
   conCasa?: boolean;
+  /** Velo oscuro sobre la foto compartida del menú. */
+  velo?: boolean;
   pie?: ReactNode;
   fondo?: string;
   contenidoStyle?: StyleProp<ViewStyle>;
@@ -24,11 +27,14 @@ export function PantallaBase({
   incluirTope = false,
   sobrePestanas = false,
   conCasa = false,
+  velo = false,
   pie,
   fondo,
   contenidoStyle,
 }: Props) {
   const altoEncabezado = useHeaderHeight();
+  const insets = useSafeAreaInsets();
+  const sobreFoto = conCasa || velo;
   const bordes: Edges = incluirTope
     ? ["top", "left", "right", "bottom"]
     : sobrePestanas
@@ -38,14 +44,15 @@ export function PantallaBase({
 
   const contenido = [
     estilos.contenido,
-    sobrePestanas && estilos.sobrePestanas,
-    conCasa && { paddingTop: altoEncabezado + 16 },
+    sobrePestanas && { paddingBottom: insets.bottom + ALTO_MENU + 28 },
+    sobreFoto && { paddingTop: altoEncabezado + 16 },
     contenidoStyle,
   ];
 
   return (
-    <SafeAreaView style={[estilos.base, fondoEstilo, conCasa && estilos.transparente]} edges={bordes}>
+    <SafeAreaView style={[estilos.base, fondoEstilo, sobreFoto && estilos.transparente]} edges={bordes}>
       {conCasa ? <FondoCasa /> : null}
+      {velo ? <VeloFoto /> : null}
       {scroll ? (
         <ScrollView
           style={estilos.flex}
@@ -58,7 +65,7 @@ export function PantallaBase({
       ) : (
         <View style={[estilos.flex, contenido]}>{children}</View>
       )}
-      {pie ? <View style={[estilos.pie, fondoEstilo, conCasa && estilos.pieCasa]}>{pie}</View> : null}
+      {pie ? <View style={[estilos.pie, fondoEstilo, sobreFoto && estilos.pieCasa]}>{pie}</View> : null}
     </SafeAreaView>
   );
 }
@@ -79,9 +86,6 @@ const estilos = StyleSheet.create({
   },
   transparente: {
     backgroundColor: "transparent",
-  },
-  sobrePestanas: {
-    paddingBottom: 80,
   },
   pieCasa: {
     backgroundColor: "rgba(8,12,10,0.92)",

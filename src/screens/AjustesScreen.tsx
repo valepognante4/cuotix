@@ -57,7 +57,7 @@ export function AjustesScreen() {
   }
 
   return (
-    <PantallaBase sobrePestanas conCasa>
+    <PantallaBase sobrePestanas velo>
       <Tarjeta vidrio>
         <Text style={tipo.seccion}>Cómo se calcula “Al día”</Text>
         <Text style={tipo.cuerpo}>Al día: no hay cuotas ni impuestos vencidos sin pagar.</Text>
