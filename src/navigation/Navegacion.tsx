@@ -68,7 +68,7 @@ function PropiedadesNav() {
   return (
     <CapaRecorrido>
       <StackPropiedades.Navigator screenOptions={opcionesSobreFoto}>
-        <StackPropiedades.Screen name="Lista" component={PropiedadesScreen} options={{ title: "Propiedades" }} />
+        <StackPropiedades.Screen name="Lista" component={PropiedadesScreen} options={{ headerShown: false }} />
       </StackPropiedades.Navigator>
     </CapaRecorrido>
   );

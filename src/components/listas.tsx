@@ -2,61 +2,11 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { ETIQUETA_ESTADO_CUENTA, ETIQUETA_OPERACION, formatoFecha, formatoMoneda, textoPlazo } from "../domain/format";
-import { colores, coloresEstado, espacio, formulario, radio, tipo, vidrioBorde, vidrioFondo } from "../theme/tema";
+import { colores, coloresEstado, espacio, formulario, radio, tipo } from "../theme/tema";
 import { uriDeFoto } from "../storage/fotos";
 import type { Obligacion } from "../domain/estadoCuenta";
 import type { ResumenPropiedad } from "../domain/estadoCuenta";
 import type { Propiedad } from "../types/models";
-import { BadgeEstadoCuenta, BadgeEstadoPropiedad } from "./piezas";
-
-export function TarjetaPropiedad({
-  propiedad,
-  resumen,
-  onPress,
-}: {
-  propiedad: Propiedad;
-  resumen?: ResumenPropiedad;
-  onPress: () => void;
-}) {
-  const proxima = resumen?.proxima;
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [estilos.tarjeta, pressed && estilos.presionada]}
-      android_ripple={{ color: colores.linea }}
-    >
-      <View style={estilos.cabecera}>
-        <View style={estilos.flex}>
-          <Text style={estilos.titulo} numberOfLines={1}>
-            {propiedad.titulo}
-          </Text>
-          <Text style={tipo.ayuda} numberOfLines={1}>
-            {propiedad.direccion}
-          </Text>
-        </View>
-        {resumen ? <BadgeEstadoCuenta estado={resumen.estado} /> : null}
-      </View>
-      <View style={estilos.badges}>
-        <BadgeEstadoPropiedad estado={propiedad.estadoPropiedad} />
-      </View>
-      <View style={estilos.meta}>
-        <Text style={estilos.metaTexto}>
-          {resumen ? formatoMoneda(resumen.saldoPendiente, propiedad.moneda) : propiedad.moneda}
-          {resumen && resumen.cuotasTotales > 0
-            ? ` · ${resumen.cuotasPagadas}/${resumen.cuotasTotales} cuotas`
-            : ""}
-        </Text>
-        {proxima ? (
-          <Text style={estilos.metaSuave}>
-            {proxima.etiqueta} · {textoPlazo(proxima.fechaVencimiento)}
-          </Text>
-        ) : (
-          <Text style={estilos.metaSuave}>Sin vencimientos pendientes</Text>
-        )}
-      </View>
-    </Pressable>
-  );
-}
 
 export function TarjetaPropiedadInicio({
   propiedad,
@@ -164,14 +114,6 @@ export function FilaObligacion({
 }
 
 const estilos = StyleSheet.create({
-  tarjeta: {
-    backgroundColor: vidrioFondo,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: vidrioBorde,
-    padding: espacio.lg,
-    gap: espacio.sm,
-  },
   fila: {
     backgroundColor: colores.superficie,
     borderRadius: radio.md,
@@ -196,21 +138,6 @@ const estilos = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
     color: colores.tinta,
-  },
-  badges: {
-    flexDirection: "row",
-  },
-  meta: {
-    gap: 2,
-  },
-  metaTexto: {
-    color: colores.tinta,
-    fontWeight: "600",
-    fontSize: 14,
-  },
-  metaSuave: {
-    color: colores.tintaSuave,
-    fontSize: 13,
   },
   plazo: {
     marginTop: 4,
