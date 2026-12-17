@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
@@ -76,6 +77,32 @@ export function ResumenScreen({ navigation }: Props) {
           <View style={estilos.hoja}>
             {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
             <View style={estilos.cuerpo}>
+              <CartelEntrada visible={recorrido.asentado}>
+                <View style={estilos.tarjeta}>
+                  <Text style={estilos.cartelTitulo}>
+                    {datos.propiedades.length === 1
+                      ? "Tenés 1 propiedad cargada"
+                      : `Tenés ${datos.propiedades.length} propiedades cargadas`}
+                  </Text>
+                  {proximo ? (
+                    <Text style={estilos.ayuda}>
+                      Próximo vencimiento: {proximo.titulo} · {formatoFecha(proximo.fechaVencimiento)} ·{" "}
+                      {formatoMoneda(proximo.monto, proximo.moneda)}
+                    </Text>
+                  ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() =>
+                      recorrido.pedir(1, () =>
+                        navigation.navigate("Propiedades", { screen: "Lista", params: { filtro: undefined } }),
+                      )
+                    }
+                    style={({ pressed }) => [estilos.boton, pressed && estilos.presionada]}
+                  >
+                    <Text style={estilos.botonTexto}>Ver propiedades</Text>
+                  </Pressable>
+                </View>
+              </CartelEntrada>
               <View style={estilos.contadores}>
                 <Contador
                   etiqueta="Al día"
@@ -157,6 +184,7 @@ export function ResumenScreen({ navigation }: Props) {
             contentContainerStyle={[estilos.vacioScroll, { paddingBottom: aireMenu + 24 }]}
             showsVerticalScrollIndicator={false}
           >
+            <CartelEntrada visible={recorrido.asentado}>
             <View style={estilos.vidrio}>
               {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
               <Text style={estilos.vacioTitulo}>Todavía no hay propiedades</Text>
@@ -171,6 +199,7 @@ export function ResumenScreen({ navigation }: Props) {
                 <Text style={estilos.botonTexto}>Agregar propiedad</Text>
               </Pressable>
             </View>
+            </CartelEntrada>
           </ScrollView>
         </View>
       )}
@@ -186,6 +215,31 @@ export function ResumenScreen({ navigation }: Props) {
         </Pressable>
       ) : null}
     </View>
+  );
+}
+
+function CartelEntrada({ visible, children }: { visible: boolean; children: ReactNode }) {
+  const opacidad = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!visible) {
+      opacidad.setValue(0);
+      return;
+    }
+    const entrada = Animated.timing(opacidad, {
+      toValue: 1,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    entrada.start();
+    return () => entrada.stop();
+  }, [opacidad, visible]);
+
+  return (
+    <Animated.View style={{ opacity: opacidad }} pointerEvents={visible ? "auto" : "none"}>
+      {children}
+    </Animated.View>
   );
 }
 
@@ -365,6 +419,12 @@ const estilos = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     gap: 8,
+  },
+  cartelTitulo: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: formulario.texto,
+    letterSpacing: -0.3,
   },
   tituloTarjeta: {
     fontSize: 16,

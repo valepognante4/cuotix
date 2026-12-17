@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import { Animated, Image, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { CasaCargando } from "./src/components/CasaCargando";
 import { Cargando } from "./src/components/piezas";
 import { AuthProvider, useAuth } from "./src/context/AuthContext";
 import { DatosProvider, useDatos } from "./src/context/DatosContext";
@@ -38,7 +39,7 @@ function Puerta() {
   let contenido = <Cargando />;
   if (auth.listo && !auth.claveConfigurada) contenido = <ConfigurarClaveScreen />;
   else if (auth.listo && auth.claveConfigurada && !auth.desbloqueado) contenido = <BloqueoScreen />;
-  else if (auth.listo && auth.desbloqueado && datos.cargando) contenido = <Cargando claro />;
+  else if (auth.listo && auth.desbloqueado && datos.cargando) contenido = <CasaCargando />;
   else if (auth.listo && auth.desbloqueado) contenido = <Navegacion />;
 
   return (

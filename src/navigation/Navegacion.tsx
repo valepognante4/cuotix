@@ -120,11 +120,11 @@ function Pestanas() {
         tabBarItemStyle: estilos.item,
         sceneStyle: { backgroundColor: "transparent" },
       }}
-      screenListeners={({ navigation, route }) => ({
-        tabPress: (evento) => {
-          evento.preventDefault();
+      screenListeners={({ route }) => ({
+        tabPress: () => {
           const indice = APARTADOS.indexOf(route.name);
-          recorrido.pedir(indice, () => navigation.navigate(route.name));
+          if (indice < 0) return;
+          recorrido.pedir(indice);
         },
       })}
     >

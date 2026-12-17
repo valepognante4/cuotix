@@ -1,23 +1,31 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
-import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, useWindowDimensions, View } from "react-native";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from "react-native";
 
-const casaNoche = require("../../assets/casa-noche.jpg");
+const FOTOS = [
+  require("../../assets/casa-noche.jpg"),
+  require("../../assets/interior-living.jpg"),
+  require("../../assets/interior-escritorio.jpg"),
+  require("../../assets/interior-cocina.jpg"),
+];
 
 export const APARTADOS = ["Inicio", "Propiedades", "Vencimientos", "Ajustes"] as const;
 export const ALTO_MENU = 56;
 
+const PUERTA_MS = 480;
+const ENTRADA_MS = 200;
+
 type Recorrido = {
   opacidad: Animated.Value;
-  subida: Animated.Value;
-  pedir: (indice: number, navegar: () => void) => void;
+  asentado: boolean;
+  pedir: (indice: number, navegar?: () => void) => void;
+};
+
+type CapaFoto = {
+  opacidad: Animated.Value;
+  escala: Animated.Value;
 };
 
 const Contexto = createContext<Recorrido | null>(null);
-
-function posicionCasa(indice: number, ancho: number): number {
-  const recorrido = ancho * 0.4;
-  return -indice * (recorrido / (APARTADOS.length - 1));
-}
 
 export function useRecorrido(): Recorrido {
   const valor = useContext(Contexto);
@@ -26,27 +34,35 @@ export function useRecorrido(): Recorrido {
 }
 
 export function CapaRecorrido({ children }: { children: ReactNode }) {
-  const { opacidad, subida } = useRecorrido();
-  return (
-    <Animated.View style={[estilos.capa, { opacity: opacidad, transform: [{ translateY: subida }] }]}>
-      {children}
-    </Animated.View>
-  );
+  const { opacidad } = useRecorrido();
+  return <Animated.View style={[estilos.capa, { opacity: opacidad }]}>{children}</Animated.View>;
+}
+
+function pesoFoto(indice: number, orden: { desde: number; meta: number }): number {
+  if (indice === orden.desde) return 2;
+  if (indice === orden.meta) return 1;
+  return 0;
+}
+
+function capasIniciales(): CapaFoto[] {
+  return FOTOS.map((_, indice) => ({
+    opacidad: new Animated.Value(indice === 0 ? 1 : 0),
+    escala: new Animated.Value(1),
+  }));
 }
 
 export function RecorridoProvider({ children }: { children: ReactNode }) {
-  const { width, height } = useWindowDimensions();
-  const ancho = useRef(width);
-  ancho.current = width;
-  const fotoX = useRef(new Animated.Value(0)).current;
-  const fotoEscala = useRef(new Animated.Value(1)).current;
+  const capas = useRef(capasIniciales()).current;
   const opacidad = useRef(new Animated.Value(1)).current;
-  const subida = useRef(new Animated.Value(0)).current;
   const animacion = useRef<Animated.CompositeAnimation | null>(null);
   const destino = useRef(0);
-  const fase = useRef<"idle" | "salida" | "recorrido" | "entrada">("idle");
-  const alLlegar = useRef<(() => void) | null>(null);
+  const presente = useRef(0);
+  const fase = useRef<"idle" | "recorrido" | "entrada">("idle");
   const reducir = useRef(false);
+  const ticket = useRef(0);
+  const reloj = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [asentado, setAsentado] = useState(true);
+  const [orden, setOrden] = useState({ desde: 0, meta: 0 });
 
   useEffect(() => {
     let vigente = true;
@@ -61,132 +77,152 @@ export function RecorridoProvider({ children }: { children: ReactNode }) {
     return () => {
       vigente = false;
       suscripcion.remove();
+      if (reloj.current != null) clearTimeout(reloj.current);
     };
   }, []);
 
-  useEffect(() => {
-    if (fase.current === "idle") fotoX.setValue(posicionCasa(destino.current, width));
-  }, [fotoX, width]);
+  const limpiarReloj = useCallback(() => {
+    if (reloj.current == null) return;
+    clearTimeout(reloj.current);
+    reloj.current = null;
+  }, []);
 
-  const entrar = useCallback(() => {
-    fase.current = "entrada";
-    const suave = !reducir.current;
-    subida.setValue(suave ? 18 : 0);
-    const corrida = Animated.parallel([
-      Animated.timing(opacidad, {
-        toValue: 1,
-        duration: suave ? 250 : 200,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(subida, {
-        toValue: 0,
-        duration: suave ? 250 : 1,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]);
-    animacion.current = corrida;
-    corrida.start(({ finished }) => {
-      if (!finished) return;
-      fase.current = "idle";
-    });
-  }, [opacidad, subida]);
-
-  const deslizar = useCallback(() => {
-    const meta = destino.current;
-    fase.current = "recorrido";
-    const navegar = alLlegar.current;
-    alLlegar.current = null;
-    navegar?.();
-    if (reducir.current) {
-      fotoX.setValue(posicionCasa(meta, ancho.current));
-      fotoEscala.setValue(1);
-      entrar();
-      return;
-    }
-    const corrida = Animated.parallel([
-      Animated.timing(fotoX, {
-        toValue: posicionCasa(meta, ancho.current),
-        duration: 600,
-        easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.sequence([
-        Animated.timing(fotoEscala, {
-          toValue: 1.05,
-          duration: 300,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(fotoEscala, {
-          toValue: 1,
-          duration: 300,
-          easing: Easing.in(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]),
-    ]);
-    animacion.current = corrida;
-    corrida.start(({ finished }) => {
-      if (!finished || destino.current !== meta) return;
-      entrar();
-    });
-  }, [entrar, fotoEscala, fotoX]);
-
-  const pedir = useCallback(
-    (indice: number, navegar: () => void) => {
-      if (indice === destino.current) return;
-      destino.current = indice;
-      alLlegar.current = navegar;
-      if (fase.current === "salida") return;
-      if (fase.current === "recorrido") {
-        animacion.current?.stop();
-        deslizar();
-        return;
-      }
-      animacion.current?.stop();
-      fase.current = "salida";
-      if (reducir.current) {
-        opacidad.setValue(0);
-        deslizar();
-        return;
-      }
-      const salida = Animated.timing(opacidad, {
-        toValue: 0,
-        duration: 150,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
+  const asentarFoto = useCallback(
+    (indice: number) => {
+      capas.forEach((capa, actual) => {
+        capa.opacidad.setValue(actual === indice ? 1 : 0);
+        capa.escala.setValue(1);
       });
-      animacion.current = salida;
-      salida.start(({ finished }) => {
-        if (!finished) return;
-        deslizar();
-      });
+      presente.current = indice;
+      setOrden({ desde: indice, meta: indice });
     },
-    [deslizar, opacidad],
+    [capas],
   );
 
-  const valor = useMemo(() => ({ opacidad, subida, pedir }), [opacidad, pedir, subida]);
+  const revelar = useCallback(
+    (gen: number) => {
+      if (ticket.current !== gen || fase.current !== "entrada") return;
+      limpiarReloj();
+      fase.current = "idle";
+      opacidad.setValue(1);
+      setAsentado(true);
+    },
+    [limpiarReloj, opacidad],
+  );
+
+  const entrar = useCallback(
+    (gen: number, meta: number) => {
+      if (ticket.current !== gen) return;
+      limpiarReloj();
+      if (destino.current !== meta) return;
+      fase.current = "entrada";
+      asentarFoto(meta);
+      const corrida = Animated.timing(opacidad, {
+        toValue: 1,
+        duration: ENTRADA_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      });
+      animacion.current = corrida;
+      reloj.current = setTimeout(() => revelar(gen), ENTRADA_MS + 80);
+      corrida.start(() => revelar(gen));
+    },
+    [asentarFoto, limpiarReloj, opacidad, revelar],
+  );
+
+  const cruzar = useCallback(
+    (gen: number) => {
+      if (ticket.current !== gen) return;
+      const meta = destino.current;
+      const desde = presente.current;
+      fase.current = "recorrido";
+      setOrden({ desde, meta });
+      setAsentado(false);
+      opacidad.setValue(0);
+
+      const llegar = () => {
+        if (ticket.current !== gen || fase.current !== "recorrido") return;
+        entrar(gen, meta);
+      };
+
+      const duracion = reducir.current ? 200 : PUERTA_MS;
+      if (reducir.current) capas.forEach((capa) => capa.escala.setValue(1));
+      else if (meta !== desde) capas[meta].escala.setValue(1.08);
+
+      const animaciones = capas.flatMap((capa, indice) => {
+        const entra = indice === meta;
+        const sale = indice === desde && indice !== meta;
+        return [
+          Animated.timing(capa.opacidad, {
+            toValue: entra ? 1 : 0,
+            duration: reducir.current ? duracion : sale || entra ? duracion : 200,
+            easing: entra ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(capa.escala, {
+            toValue: reducir.current || !sale ? 1 : 1.18,
+            duration: reducir.current ? 1 : sale || entra ? duracion : 200,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ];
+      });
+
+      const corrida = Animated.parallel(animaciones, { stopTogether: false });
+      animacion.current = corrida;
+      reloj.current = setTimeout(llegar, duracion + 80);
+      corrida.start(llegar);
+    },
+    [capas, entrar, limpiarReloj, opacidad],
+  );
+
+  const pedir = useCallback(
+    (indice: number, navegar?: () => void) => {
+      if (indice < 0) return;
+      navegar?.();
+      if (indice === destino.current && fase.current === "idle") return;
+
+      destino.current = indice;
+      ticket.current += 1;
+      const gen = ticket.current;
+      const actual = animacion.current;
+      animacion.current = null;
+      actual?.stop();
+      limpiarReloj();
+      cruzar(gen);
+    },
+    [cruzar, limpiarReloj],
+  );
+
+  const valor = useMemo(() => ({ opacidad, asentado, pedir }), [asentado, opacidad, pedir]);
 
   return (
     <Contexto.Provider value={valor}>
       <View style={estilos.base}>
-        <Animated.Image
-          source={casaNoche}
-          resizeMode="cover"
-          accessible={false}
-          accessibilityIgnoresInvertColors
-          style={[
-            estilos.foto,
-            {
-              width: width * 1.4,
-              height,
-              transform: [{ translateX: fotoX }, { scale: fotoEscala }],
-            },
-          ]}
-        />
-        {children}
+        <View pointerEvents="none" style={estilos.fotos}>
+          {FOTOS.map((fuente, indice) => ({ fuente, indice }))
+            .sort((a, b) => pesoFoto(a.indice, orden) - pesoFoto(b.indice, orden))
+            .map(({ fuente, indice }) => (
+              <Animated.Image
+                key={APARTADOS[indice]}
+                source={fuente}
+                resizeMode="cover"
+                pointerEvents="none"
+                accessible={false}
+                accessibilityIgnoresInvertColors
+                style={[
+                  estilos.foto,
+                  {
+                    opacity: capas[indice].opacidad,
+                    transform: [{ scale: capas[indice].escala }],
+                  },
+                ]}
+              />
+            ))}
+        </View>
+        <View collapsable={false} style={estilos.frente}>
+          {children}
+        </View>
       </View>
     </Contexto.Provider>
   );
@@ -195,12 +231,25 @@ export function RecorridoProvider({ children }: { children: ReactNode }) {
 const estilos = StyleSheet.create({
   base: {
     flex: 1,
+    overflow: "hidden",
     backgroundColor: "#0C100E",
+  },
+  fotos: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   foto: {
     position: "absolute",
     top: 0,
+    right: 0,
+    bottom: 0,
     left: 0,
+  },
+  frente: {
+    flex: 1,
   },
   capa: {
     flex: 1,
