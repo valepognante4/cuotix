@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { Alert, StyleSheet, Text } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { claveValida } from "../storage/secureAuth";
 import { useAuth } from "../context/AuthContext";
 import { PantallaBase } from "../components/PantallaBase";
 import { Boton, CampoTexto, FilaInterruptor } from "../components/controles";
 import { Tarjeta } from "../components/piezas";
-import { colores, tipo } from "../theme/tema";
+import { colores, composicion, tipo } from "../theme/tema";
 
 export function AjustesScreen() {
+  const insets = useSafeAreaInsets();
   const auth = useAuth();
   const [actual, setActual] = useState("");
   const [nueva, setNueva] = useState("");
@@ -57,7 +59,15 @@ export function AjustesScreen() {
   }
 
   return (
-    <PantallaBase sobrePestanas velo>
+    <PantallaBase
+      sobrePestanas
+      velo
+      contenidoStyle={[estilos.lienzo, { paddingTop: insets.top + composicion.tituloBajoArea }]}
+    >
+      <Text style={[tipo.tituloPantalla, estilos.tituloPantalla]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.35}>
+        Ajustes
+      </Text>
+      <View style={estilos.cuerpo}>
       <Tarjeta vidrio>
         <Text style={tipo.seccion}>Cómo se calcula “Al día”</Text>
         <Text style={tipo.cuerpo}>Al día: no hay cuotas ni impuestos vencidos sin pagar.</Text>
@@ -78,7 +88,7 @@ export function AjustesScreen() {
         />
       ) : (
         <Tarjeta vidrio>
-          <Text style={estilos.titulo}>Biometría</Text>
+          <Text style={[tipo.cartel, estilos.titulo]}>Biometría</Text>
           <Text style={tipo.ayuda}>Configurá una huella o un rostro en el teléfono para poder activarla.</Text>
         </Tarjeta>
       )}
@@ -94,8 +104,8 @@ export function AjustesScreen() {
           teclado="number-pad"
           seguro
         />
-        {error ? <Text style={estilos.error}>{error}</Text> : null}
-        {mensaje ? <Text style={estilos.ok}>{mensaje}</Text> : null}
+        {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
+        {mensaje ? <Text style={[tipo.negrita, estilos.ok]}>{mensaje}</Text> : null}
         <Boton titulo="Actualizar clave" onPress={() => void cambiar()} cargando={guardando} />
       </Tarjeta>
 
@@ -103,12 +113,25 @@ export function AjustesScreen() {
       <Tarjeta vidrio>
         <Text style={tipo.ayuda}>Los datos de propiedades, impuestos y pagos quedan solo en este teléfono.</Text>
       </Tarjeta>
+      </View>
     </PantallaBase>
   );
 }
 
 const estilos = StyleSheet.create({
-  titulo: { fontSize: 16, fontWeight: "700", color: colores.tinta },
-  error: { color: colores.atrasado, fontSize: 14 },
-  ok: { color: colores.alDia, fontSize: 14, fontWeight: "700" },
+  lienzo: {
+    paddingTop: 0,
+    paddingHorizontal: composicion.margen,
+    gap: composicion.antesDelContenido,
+  },
+  tituloPantalla: {
+    color: "#FFFFFF",
+    width: "100%",
+  },
+  cuerpo: {
+    gap: 16,
+  },
+  titulo: { color: colores.tinta },
+  error: { color: colores.atrasado, fontSize: 14, lineHeight: 20 },
+  ok: { color: colores.alDia, fontSize: 14, lineHeight: 20 },
 });

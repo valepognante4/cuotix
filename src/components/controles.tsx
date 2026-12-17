@@ -41,7 +41,7 @@ export function Boton({
         (pressed || apagado) && estilos.atenuado,
       ]}
     >
-      <Text style={[estilos.botonTexto, textosBoton[variante]]}>{cargando ? "Guardando…" : titulo}</Text>
+      <Text style={[tipo.boton, estilos.botonTexto, textosBoton[variante]]}>{cargando ? "Guardando…" : titulo}</Text>
     </Pressable>
   );
 }
@@ -81,9 +81,9 @@ export function CampoTexto({
         multiline={multilinea}
         secureTextEntry={seguro}
         autoCorrect={false}
-        style={[estilos.input, multilinea && estilos.multilinea, error ? estilos.inputError : null]}
+        style={[tipo.texto, estilos.input, multilinea && estilos.multilinea, error ? estilos.inputError : null]}
       />
-      {error ? <Text style={estilos.error}>{error}</Text> : null}
+      {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
       {!error && ayuda ? <Text style={tipo.ayuda}>{ayuda}</Text> : null}
     </View>
   );
@@ -106,7 +106,7 @@ export function CampoFecha({ etiqueta, valor, onChange, error }: FechaProps) {
       <View style={estilos.filaEtiqueta}>
         <Text style={tipo.seccion}>{etiqueta}</Text>
         <Pressable onPress={() => onChange(fechaISOaCorta(hoyISO()))} hitSlop={8}>
-          <Text style={estilos.link}>Hoy</Text>
+          <Text style={[tipo.negrita, estilos.link]}>Hoy</Text>
         </Pressable>
       </View>
       <View style={estilos.filaFecha}>
@@ -117,13 +117,13 @@ export function CampoFecha({ etiqueta, valor, onChange, error }: FechaProps) {
           placeholderTextColor={colores.tintaFloja}
           keyboardType="number-pad"
           maxLength={10}
-          style={[estilos.input, estilos.flex, error ? estilos.inputError : null]}
+          style={[tipo.texto, estilos.input, estilos.flex, error ? estilos.inputError : null]}
         />
         <Pressable style={estilos.calendario} onPress={() => setAbierto(true)} accessibilityLabel="Abrir calendario">
-          <Text style={estilos.calendarioTexto}>Calendario</Text>
+          <Text style={[tipo.negrita, estilos.calendarioTexto]}>Calendario</Text>
         </Pressable>
       </View>
-      {error ? <Text style={estilos.error}>{error}</Text> : null}
+      {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
       {abierto ? (
         <DateTimePicker
           value={fecha}
@@ -141,7 +141,7 @@ export function CampoFecha({ etiqueta, valor, onChange, error }: FechaProps) {
       ) : null}
       {abierto && Platform.OS === "ios" ? (
         <Pressable onPress={() => setAbierto(false)}>
-          <Text style={estilos.link}>Listo</Text>
+          <Text style={[tipo.negrita, estilos.link]}>Listo</Text>
         </Pressable>
       ) : null}
     </View>
@@ -170,7 +170,7 @@ export function SelectorOpciones<T extends string>({ etiqueta, valor, opciones, 
               onPress={() => onChange(opcion.valor)}
               style={[estilos.opcion, activo && estilos.opcionActiva]}
             >
-              <Text style={[estilos.opcionTexto, activo && estilos.opcionTextoActivo]}>{opcion.etiqueta}</Text>
+              <Text style={[tipo.semi, estilos.opcionTexto, activo && estilos.opcionTextoActivo]}>{opcion.etiqueta}</Text>
             </Pressable>
           );
         })}
@@ -196,7 +196,7 @@ export function FilaInterruptor({
   return (
     <View style={[estilos.interruptor, vidrio && estilos.interruptorVidrio]}>
       <View style={estilos.flex}>
-        <Text style={estilos.interruptorTitulo}>{etiqueta}</Text>
+        <Text style={[tipo.negrita, estilos.interruptorTitulo]}>{etiqueta}</Text>
         {detalle ? <Text style={tipo.ayuda}>{detalle}</Text> : null}
       </View>
       <Switch
@@ -234,7 +234,6 @@ const estilos = StyleSheet.create({
   },
   botonTexto: {
     fontSize: 16,
-    fontWeight: "700",
   },
   atenuado: {
     opacity: 0.55,
@@ -283,12 +282,10 @@ const estilos = StyleSheet.create({
   },
   calendarioTexto: {
     color: colores.acentoProfundo,
-    fontWeight: "700",
     fontSize: 13,
   },
   link: {
     color: colores.acento,
-    fontWeight: "700",
     fontSize: 13,
   },
   opciones: {
@@ -311,7 +308,7 @@ const estilos = StyleSheet.create({
   opcionTexto: {
     color: colores.tinta,
     fontSize: 14,
-    fontWeight: "600",
+    lineHeight: 18,
   },
   opcionTextoActivo: {
     color: colores.blanco,
@@ -333,7 +330,7 @@ const estilos = StyleSheet.create({
   },
   interruptorTitulo: {
     fontSize: 16,
-    fontWeight: "700",
+    lineHeight: 22,
     color: colores.tinta,
     marginBottom: 2,
   },

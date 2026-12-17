@@ -7,7 +7,7 @@ import { useDatos } from "../context/DatosContext";
 import { PuntosClave, TecladoNumerico } from "../components/TecladoNumerico";
 import { FondoCasa } from "../components/FondoCasa";
 import { Marca } from "../components/piezas";
-import { colores, espacio } from "../theme/tema";
+import { colores, espacio, tipo } from "../theme/tema";
 
 export function BloqueoScreen() {
   const auth = useAuth();
@@ -84,17 +84,19 @@ export function BloqueoScreen() {
       <SafeAreaView style={estilos.contenido} edges={["top", "bottom", "left", "right"]}>
       <View style={estilos.cabecera}>
         <Marca />
-        <Text style={estilos.nombre}>Cuotix</Text>
-        <Text style={estilos.detalle}>Ingresá tu clave para ver el estado de cuenta.</Text>
+        <Text style={[tipo.cartel, estilos.nombre]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+          Cuotix
+        </Text>
+        <Text style={[tipo.texto, estilos.detalle]}>Ingresá tu clave para ver el estado de cuenta.</Text>
       </View>
       <View style={estilos.centro}>
         <PuntosClave cantidad={clave.length} total={auth.largoClave} />
         {bloqueado ? (
-          <Text style={estilos.error}>Esperá {restante}s para volver a intentar.</Text>
+          <Text style={[tipo.texto, estilos.error]}>Esperá {restante}s para volver a intentar.</Text>
         ) : error ? (
-          <Text style={estilos.error}>{error}</Text>
+          <Text style={[tipo.texto, estilos.error]}>{error}</Text>
         ) : (
-          <Text style={estilos.pista}>La clave no se guarda en texto plano.</Text>
+          <Text style={[tipo.texto, estilos.pista]}>La clave no se guarda en texto plano.</Text>
         )}
       </View>
       <View style={estilos.abajo}>
@@ -114,7 +116,7 @@ export function BloqueoScreen() {
           }
         />
         <Pressable onPress={olvidar} style={estilos.olvido}>
-          <Text style={estilos.olvidoTexto}>Olvidé mi clave</Text>
+          <Text style={[tipo.texto, estilos.olvidoTexto]}>Olvidé mi clave</Text>
         </Pressable>
       </View>
       </SafeAreaView>
@@ -140,9 +142,8 @@ const estilos = StyleSheet.create({
   },
   nombre: {
     color: colores.bloqueoTexto,
-    fontSize: 32,
-    fontWeight: "700",
-    letterSpacing: -0.6,
+    width: "100%",
+    textAlign: "center",
   },
   detalle: {
     color: colores.bloqueoSuave,

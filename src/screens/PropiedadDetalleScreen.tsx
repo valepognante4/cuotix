@@ -33,7 +33,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
             hitSlop={8}
             style={estilos.header}
           >
-            <Text style={estilos.headerTexto}>Editar</Text>
+            <Text style={[tipo.boton, estilos.headerTexto]}>Editar</Text>
           </Pressable>
         ) : null,
     });
@@ -100,7 +100,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
       {fotoUri ? <Image source={{ uri: fotoUri }} style={estilos.foto} /> : null}
       <View style={estilos.caja}>
       <Text style={tipo.ayuda}>{propiedad.direccion}</Text>
-      <Text style={estilos.operacion}>
+      <Text style={[tipo.negrita, estilos.operacion]}>
         {ETIQUETA_OPERACION[propiedad.tipoOperacion]}
         {propiedad.tipoInmueble ? ` · ${ETIQUETA_INMUEBLE[propiedad.tipoInmueble]}` : ""} · {propiedad.moneda}
       </Text>
@@ -180,7 +180,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           )}
           {resumen.cuotasTotales > 0 && (impagas.length > 6 || resumen.cuotasPagadas > 0) ? (
             <Pressable onPress={() => setVerCuotas((valor) => !valor)}>
-              <Text style={estilos.link}>{verCuotas ? "Ver solo pendientes" : "Ver cronograma completo"}</Text>
+              <Text style={[tipo.negrita, estilos.link]}>{verCuotas ? "Ver solo pendientes" : "Ver cronograma completo"}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -198,13 +198,13 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
               style={estilos.item}
             >
               <View style={estilos.flex}>
-                <Text style={estilos.itemTitulo}>{impuesto.concepto}</Text>
+                <Text style={[tipo.negrita, estilos.itemTitulo]}>{impuesto.concepto}</Text>
                 <Text style={tipo.ayuda}>
                   {impuesto.pagado ? "Pago" : textoPlazo(impuesto.fechaVencimiento, cartera.hoy)} ·{" "}
                   {formatoFecha(impuesto.fechaVencimiento)}
                 </Text>
               </View>
-              <Text style={estilos.itemMonto}>{formatoMoneda(impuesto.monto, propiedad.moneda)}</Text>
+              <Text style={[tipo.numero, estilos.itemMonto]}>{formatoMoneda(impuesto.monto, propiedad.moneda)}</Text>
             </Pressable>
           ))
         )}
@@ -218,7 +218,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           pagosVisibles.map((pago) => (
             <View key={pago.id} style={estilos.item}>
               <View style={estilos.flex}>
-                <Text style={estilos.itemTitulo}>
+                <Text style={[tipo.negrita, estilos.itemTitulo]}>
                   {pago.tipo === "cuota" ? `Cuota ${pago.numeroCuota ?? "—"}` : "Impuesto"} · {pago.medioPago}
                 </Text>
                 <Text style={tipo.ayuda}>
@@ -227,7 +227,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
                 </Text>
               </View>
               <View style={estilos.lado}>
-                <Text style={estilos.itemMonto}>{formatoMoneda(pago.monto, propiedad.moneda)}</Text>
+                <Text style={[tipo.numero, estilos.itemMonto]}>{formatoMoneda(pago.monto, propiedad.moneda)}</Text>
                 <Pressable
                   onPress={() =>
                     Alert.alert("Eliminar pago", "Si era un impuesto, vuelve a figurar como impago.", [
@@ -236,7 +236,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
                     ])
                   }
                 >
-                  <Text style={estilos.peligro}>Eliminar</Text>
+                  <Text style={[tipo.negrita, estilos.peligro]}>Eliminar</Text>
                 </Pressable>
               </View>
             </View>
@@ -244,7 +244,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
         )}
         {pagos.length > 6 ? (
           <Pressable onPress={() => setVerPagos((valor) => !valor)}>
-            <Text style={estilos.link}>{verPagos ? "Ver menos" : "Ver todos los pagos"}</Text>
+            <Text style={[tipo.negrita, estilos.link]}>{verPagos ? "Ver menos" : "Ver todos los pagos"}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -281,21 +281,21 @@ function FilaCuota({
   return (
     <View style={estilos.item}>
       <View style={estilos.flex}>
-        <Text style={estilos.itemTitulo}>Cuota {cuota.numero}</Text>
+        <Text style={[tipo.negrita, estilos.itemTitulo]}>Cuota {cuota.numero}</Text>
         <Text style={tipo.ayuda}>
           {cuota.pagada ? "Paga" : textoPlazo(cuota.fechaVencimiento, hoy)} · {formatoFecha(cuota.fechaVencimiento)}
         </Text>
         {!cuota.pagada && cuota.montoPagado > 0 ? (
-          <Text style={estilos.parcial}>Pago parcial {formatoMoneda(cuota.montoPagado, moneda)}</Text>
+          <Text style={[tipo.semi, estilos.parcial]}>Pago parcial {formatoMoneda(cuota.montoPagado, moneda)}</Text>
         ) : null}
       </View>
       <View style={estilos.lado}>
-        <Text style={estilos.itemMonto}>
+        <Text style={[tipo.numero, estilos.itemMonto]}>
           {formatoMoneda(cuota.pagada ? cuota.monto : cuota.pendiente, moneda)}
         </Text>
         {!cuota.pagada ? (
           <Pressable onPress={onPagar}>
-            <Text style={estilos.link}>Pagar</Text>
+            <Text style={[tipo.negrita, estilos.link]}>Pagar</Text>
           </Pressable>
         ) : null}
       </View>
@@ -311,7 +311,7 @@ const estilos = StyleSheet.create({
     backgroundColor: colores.superficie,
   },
   header: { paddingHorizontal: 4 },
-  headerTexto: { color: "#FFFFFF", fontWeight: "700", fontSize: 16 },
+  headerTexto: { color: "#FFFFFF", fontSize: 16, lineHeight: 20 },
   caja: {
     backgroundColor: vidrioFondo,
     borderRadius: 20,
@@ -320,7 +320,7 @@ const estilos = StyleSheet.create({
     padding: 16,
     gap: espacio.sm,
   },
-  operacion: { color: colores.tinta, fontWeight: "700", fontSize: 15 },
+  operacion: { color: colores.tinta, fontSize: 15, lineHeight: 20 },
   estados: { flexDirection: "row", gap: espacio.lg },
   flex: { flex: 1, gap: espacio.sm },
   bloque: {
@@ -340,11 +340,11 @@ const estilos = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.9)",
     padding: espacio.md,
   },
-  itemTitulo: { color: colores.tinta, fontWeight: "700", fontSize: 15 },
-  itemMonto: { color: colores.tinta, fontWeight: "700", fontSize: 14, textAlign: "right" },
+  itemTitulo: { color: colores.tinta, fontSize: 15, lineHeight: 20 },
+  itemMonto: { color: colores.tinta, fontSize: 14, lineHeight: 18, textAlign: "right", flexShrink: 1 },
   lado: { alignItems: "flex-end", gap: 4 },
-  link: { color: colores.acento, fontWeight: "700", fontSize: 14 },
-  peligro: { color: colores.atrasado, fontWeight: "700", fontSize: 13 },
-  parcial: { color: colores.porVencer, fontSize: 12, fontWeight: "600" },
+  link: { color: colores.acento, fontSize: 14, lineHeight: 18 },
+  peligro: { color: colores.atrasado, fontSize: 13, lineHeight: 18 },
+  parcial: { color: colores.porVencer, fontSize: 12, lineHeight: 16 },
   pie: { flexDirection: "row", gap: espacio.sm },
 });

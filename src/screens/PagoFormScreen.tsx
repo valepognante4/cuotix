@@ -141,7 +141,7 @@ export function PagoFormScreen({ navigation, route }: Props) {
             <View style={estilos.bloque}>
               {proxima ? (
                 <Pressable onPress={() => elegirCuota(proxima.numero)} style={estilos.atajo}>
-                  <Text style={estilos.atajoTexto}>
+                  <Text style={[estilosTexto.negrita, estilos.atajoTexto]}>
                     Próxima impaga: cuota {proxima.numero} · {formatoFecha(proxima.fechaVencimiento)}
                   </Text>
                 </Pressable>
@@ -189,14 +189,14 @@ export function PagoFormScreen({ navigation, route }: Props) {
                   }}
                   style={[estilos.opcion, activo && estilos.opcionActiva]}
                 >
-                  <Text style={estilos.opcionTitulo}>{item.concepto}</Text>
+                  <Text style={[estilosTexto.negrita, estilos.opcionTitulo]}>{item.concepto}</Text>
                   <Text style={estilosTexto.ayuda}>
                     {formatoFecha(item.fechaVencimiento)} · {formatoMoneda(item.monto, propiedad.moneda)}
                   </Text>
                 </Pressable>
               );
             })}
-            {errores.impuesto ? <Text style={estilos.error}>{errores.impuesto}</Text> : null}
+            {errores.impuesto ? <Text style={[estilosTexto.texto, estilos.error]}>{errores.impuesto}</Text> : null}
           </View>
         )}
 
@@ -244,7 +244,8 @@ const estilos = StyleSheet.create({
   },
   atajoTexto: {
     color: colores.acentoProfundo,
-    fontWeight: "700",
+    fontSize: 14,
+    lineHeight: 20,
   },
   opcion: {
     borderWidth: 1,
@@ -260,7 +261,8 @@ const estilos = StyleSheet.create({
   },
   opcionTitulo: {
     color: colores.tinta,
-    fontWeight: "700",
+    fontSize: 15,
+    lineHeight: 20,
   },
   error: {
     color: colores.atrasado,

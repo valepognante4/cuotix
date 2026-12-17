@@ -14,14 +14,14 @@ import {
 } from "react-native";
 import { dateAISO, hoyISO, isoADate } from "../domain/fechas";
 import { enmascararFecha, fechaCortaAISO, fechaISOaCorta } from "../domain/format";
-import { espacio, formulario, radio } from "../theme/tema";
+import { espacio, formulario, radio, tipo } from "../theme/tema";
 
 type Icono = keyof typeof Ionicons.glyphMap;
 
 export function TarjetaFicha({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
     <View style={estilos.tarjeta}>
-      <Text style={estilos.tituloTarjeta}>{titulo}</Text>
+      <Text style={[tipo.cartel, estilos.tituloTarjeta]}>{titulo}</Text>
       {children}
     </View>
   );
@@ -50,7 +50,7 @@ export function CampoFicha({
 }) {
   return (
     <View style={estilos.campo}>
-      <Text style={estilos.etiqueta}>{etiqueta}</Text>
+      <Text style={[tipo.semi, estilos.etiqueta]}>{etiqueta}</Text>
       <View style={[estilos.caja, error ? estilos.cajaError : null, multilinea && estilos.cajaAlta]}>
         <Ionicons name={icono} size={20} color={formulario.textoSuave} style={estilos.icono} />
         <TextInput
@@ -61,11 +61,11 @@ export function CampoFicha({
           keyboardType={teclado}
           multiline={multilinea}
           autoCorrect={false}
-          style={[estilos.input, multilinea && estilos.inputAlto]}
+          style={[tipo.texto, estilos.input, multilinea && estilos.inputAlto]}
         />
       </View>
-      {error ? <Text style={estilos.error}>{error}</Text> : null}
-      {!error && ayuda ? <Text style={estilos.ayuda}>{ayuda}</Text> : null}
+      {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
+      {!error && ayuda ? <Text style={[tipo.texto, estilos.ayuda]}>{ayuda}</Text> : null}
     </View>
   );
 }
@@ -90,9 +90,9 @@ export function CampoFechaFicha({
   return (
     <View style={estilos.campo}>
       <View style={estilos.filaEtiqueta}>
-        <Text style={estilos.etiqueta}>{etiqueta}</Text>
+        <Text style={[tipo.semi, estilos.etiqueta]}>{etiqueta}</Text>
         <Pressable onPress={() => onChange(fechaISOaCorta(hoyISO()))} hitSlop={8}>
-          <Text style={estilos.link}>Hoy</Text>
+          <Text style={[tipo.negrita, estilos.link]}>Hoy</Text>
         </Pressable>
       </View>
       <View style={[estilos.caja, error ? estilos.cajaError : null]}>
@@ -104,14 +104,14 @@ export function CampoFechaFicha({
           placeholderTextColor={formulario.placeholder}
           keyboardType="number-pad"
           maxLength={10}
-          style={estilos.input}
+          style={[tipo.texto, estilos.input]}
         />
         <Pressable onPress={() => setAbierto(true)} hitSlop={8} accessibilityLabel="Abrir calendario">
-          <Text style={estilos.link}>Elegir</Text>
+          <Text style={[tipo.negrita, estilos.link]}>Elegir</Text>
         </Pressable>
       </View>
-      {error ? <Text style={estilos.error}>{error}</Text> : null}
-      {!error && ayuda ? <Text style={estilos.ayuda}>{ayuda}</Text> : null}
+      {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
+      {!error && ayuda ? <Text style={[tipo.texto, estilos.ayuda]}>{ayuda}</Text> : null}
       {abierto ? (
         <DateTimePicker
           value={fecha}
@@ -129,7 +129,7 @@ export function CampoFechaFicha({
       ) : null}
       {abierto && Platform.OS === "ios" ? (
         <Pressable onPress={() => setAbierto(false)}>
-          <Text style={estilos.link}>Listo</Text>
+          <Text style={[tipo.negrita, estilos.link]}>Listo</Text>
         </Pressable>
       ) : null}
     </View>
@@ -149,7 +149,7 @@ export function ChipsFicha<T extends string>({
 }) {
   return (
     <View style={estilos.campo}>
-      <Text style={estilos.etiqueta}>{etiqueta}</Text>
+      <Text style={[tipo.semi, estilos.etiqueta]}>{etiqueta}</Text>
       <View style={estilos.chips}>
         {opciones.map((opcion) => {
           const activo = opcion.valor === valor;
@@ -161,7 +161,7 @@ export function ChipsFicha<T extends string>({
               onPress={() => onChange(opcion.valor)}
               style={[estilos.chip, activo && estilos.chipActivo]}
             >
-              <Text style={[estilos.chipTexto, activo && estilos.chipTextoActivo]}>{opcion.etiqueta}</Text>
+              <Text style={[tipo.semi, estilos.chipTexto, activo && estilos.chipTextoActivo]}>{opcion.etiqueta}</Text>
             </Pressable>
           );
         })}
@@ -184,8 +184,8 @@ export function InterruptorFicha({
   return (
     <View style={estilos.interruptor}>
       <View style={estilos.flex}>
-        <Text style={estilos.interruptorTitulo}>{etiqueta}</Text>
-        {detalle ? <Text style={estilos.ayuda}>{detalle}</Text> : null}
+        <Text style={[tipo.negrita, estilos.interruptorTitulo]}>{etiqueta}</Text>
+        {detalle ? <Text style={[tipo.texto, estilos.ayuda]}>{detalle}</Text> : null}
       </View>
       <Switch
         value={valor}
@@ -215,22 +215,22 @@ export function FotoFicha({
       ) : (
         <View style={estilos.vacioFoto}>
           <Ionicons name="image-outline" size={28} color={formulario.textoSuave} />
-          <Text style={estilos.ayudaCentro}>Opcional. Podés sacarla ahora o elegirla de la galería.</Text>
+          <Text style={[tipo.texto, estilos.ayudaCentro]}>Opcional. Podés sacarla ahora o elegirla de la galería.</Text>
         </View>
       )}
       <View style={estilos.accionesFoto}>
         <Pressable style={estilos.accionFoto} onPress={onCamara} accessibilityRole="button">
           <Ionicons name="camera-outline" size={18} color={formulario.verde} />
-          <Text style={estilos.accionFotoTexto}>Cámara</Text>
+          <Text style={[tipo.boton, estilos.accionFotoTexto]}>Cámara</Text>
         </Pressable>
         <Pressable style={estilos.accionFoto} onPress={onGaleria} accessibilityRole="button">
           <Ionicons name="images-outline" size={18} color={formulario.verde} />
-          <Text style={estilos.accionFotoTexto}>Galería</Text>
+          <Text style={[tipo.boton, estilos.accionFotoTexto]}>Galería</Text>
         </Pressable>
       </View>
       {uri ? (
         <Pressable onPress={onQuitar} accessibilityRole="button">
-          <Text style={estilos.quitar}>Quitar foto</Text>
+          <Text style={[tipo.semi, estilos.quitar]}>Quitar foto</Text>
         </Pressable>
       ) : null}
     </View>
@@ -247,8 +247,6 @@ const estilos = StyleSheet.create({
     gap: espacio.lg,
   },
   tituloTarjeta: {
-    fontSize: 18,
-    fontWeight: "700",
     color: formulario.texto,
   },
   campo: {
@@ -256,7 +254,7 @@ const estilos = StyleSheet.create({
   },
   etiqueta: {
     fontSize: 14,
-    fontWeight: "600",
+    lineHeight: 18,
     color: formulario.texto,
   },
   filaEtiqueta: {
@@ -312,8 +310,8 @@ const estilos = StyleSheet.create({
   },
   link: {
     color: formulario.verde,
-    fontWeight: "700",
     fontSize: 14,
+    lineHeight: 18,
   },
   chips: {
     flexDirection: "row",
@@ -335,7 +333,7 @@ const estilos = StyleSheet.create({
   chipTexto: {
     color: formulario.texto,
     fontSize: 14,
-    fontWeight: "600",
+    lineHeight: 18,
   },
   chipTextoActivo: {
     color: formulario.blanco,
@@ -347,7 +345,7 @@ const estilos = StyleSheet.create({
   },
   interruptorTitulo: {
     fontSize: 16,
-    fontWeight: "700",
+    lineHeight: 22,
     color: formulario.texto,
   },
   flex: {
@@ -392,12 +390,12 @@ const estilos = StyleSheet.create({
   },
   accionFotoTexto: {
     color: formulario.verde,
-    fontWeight: "700",
     fontSize: 15,
   },
   quitar: {
     color: formulario.textoSuave,
-    fontWeight: "700",
     textAlign: "center",
+    fontSize: 14,
+    lineHeight: 18,
   },
 });

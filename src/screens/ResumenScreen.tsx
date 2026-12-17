@@ -14,7 +14,7 @@ import { formatoFecha, formatoMoneda, textoPlazo, tituloMes } from "../domain/fo
 import { ordenarPropiedades, proximosVencimientos, resumenDelMes } from "../domain/estadoCuenta";
 import { TarjetaPropiedadInicio } from "../components/listas";
 import { Aviso } from "../components/piezas";
-import { coloresEstado, espacio, formulario } from "../theme/tema";
+import { coloresEstado, composicion, espacio, formulario, tipo } from "../theme/tema";
 import { ALTO_MENU, useRecorrido } from "../ui/recorrido";
 import type { EstadoCuenta, Moneda } from "../types/models";
 import type { RootStackParamList, TabParamList } from "../navigation/types";
@@ -55,7 +55,7 @@ export function ResumenScreen({ navigation }: Props) {
     recorrido.pedir(1, () => navigation.navigate("Propiedades", { screen: "Lista", params: { filtro } }));
   }
 
-  const barra = <BarraInicio paddingSuperior={Math.max(insets.top, 24) + 18} onBloquear={auth.bloquear} />;
+  const barra = <BarraInicio paddingSuperior={insets.top + composicion.tituloBajoArea} onBloquear={auth.bloquear} />;
 
   return (
     <View style={estilos.base}>
@@ -79,13 +79,13 @@ export function ResumenScreen({ navigation }: Props) {
             <View style={estilos.cuerpo}>
               <CartelEntrada visible={recorrido.asentado}>
                 <View style={estilos.tarjeta}>
-                  <Text style={estilos.cartelTitulo}>
+                  <Text style={[tipo.cartel, estilos.cartelTitulo]}>
                     {datos.propiedades.length === 1
                       ? "Tenés 1 propiedad cargada"
                       : `Tenés ${datos.propiedades.length} propiedades cargadas`}
                   </Text>
                   {proximo ? (
-                    <Text style={estilos.ayuda}>
+                    <Text style={[tipo.texto, estilos.ayuda]}>
                       Próximo vencimiento: {proximo.titulo} · {formatoFecha(proximo.fechaVencimiento)} ·{" "}
                       {formatoMoneda(proximo.monto, proximo.moneda)}
                     </Text>
@@ -99,7 +99,7 @@ export function ResumenScreen({ navigation }: Props) {
                     }
                     style={({ pressed }) => [estilos.boton, pressed && estilos.presionada]}
                   >
-                    <Text style={estilos.botonTexto}>Ver propiedades</Text>
+                    <Text style={[tipo.boton, estilos.botonTexto]}>Ver propiedades</Text>
                   </Pressable>
                 </View>
               </CartelEntrada>
@@ -129,11 +129,11 @@ export function ResumenScreen({ navigation }: Props) {
 
               <View style={estilos.tarjeta}>
                 <View style={estilos.filaTitulo}>
-                  <Text style={estilos.tituloTarjeta}>Resumen del mes</Text>
-                  <Text style={estilos.mes}>{tituloMes(cartera.hoy)}</Text>
+                  <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Resumen del mes</Text>
+                  <Text style={[tipo.negrita, estilos.mes]}>{tituloMes(cartera.hoy)}</Text>
                 </View>
                 {mes.length === 0 ? (
-                  <Text style={estilos.ayuda}>Este mes no hay cuotas pendientes de pagar ni de cobrar.</Text>
+                  <Text style={[tipo.texto, estilos.ayuda]}>Este mes no hay cuotas pendientes de pagar ni de cobrar.</Text>
                 ) : (
                   mes.map((movimiento) => (
                     <BloqueMoneda
@@ -151,12 +151,12 @@ export function ResumenScreen({ navigation }: Props) {
                   onPress={() => navigation.navigate("PropiedadDetalle", { id: proximo.propiedadId })}
                   style={estilos.tarjeta}
                 >
-                  <Text style={estilos.tituloTarjeta}>Próximo vencimiento</Text>
-                  <Text style={estilos.proximoPropiedad} numberOfLines={1}>
+                  <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Próximo vencimiento</Text>
+                  <Text style={[tipo.semi, estilos.proximoPropiedad]}>
                     {proximo.titulo}
                   </Text>
-                  <Text style={estilos.proximoMonto}>{formatoMoneda(proximo.monto, proximo.moneda)}</Text>
-                  <Text style={estilos.ayuda}>
+                  <Text style={[tipo.numero, estilos.proximoMonto]}>{formatoMoneda(proximo.monto, proximo.moneda)}</Text>
+                  <Text style={[tipo.texto, estilos.ayuda]}>
                     {formatoFecha(proximo.fechaVencimiento)} · {textoPlazo(proximo.fechaVencimiento, cartera.hoy)}
                   </Text>
                 </Pressable>
@@ -187,16 +187,16 @@ export function ResumenScreen({ navigation }: Props) {
             <CartelEntrada visible={recorrido.asentado}>
             <View style={estilos.vidrio}>
               {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
-              <Text style={estilos.vacioTitulo}>Todavía no hay propiedades</Text>
-              <Text style={estilos.vacioDetalle}>
+              <Text style={[tipo.cartel, estilos.vacioTitulo]}>Todavía no hay propiedades</Text>
+              <Text style={[tipo.texto, estilos.vacioDetalle]}>
                 Cargá una compra o una venta para seguir cuotas, impuestos y si la cuenta está al día.
               </Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={agregar}
-                style={({ pressed }) => [estilos.boton, pressed && estilos.presionada]}
+                style={({ pressed }) => [estilos.boton, estilos.botonAmbar, pressed && estilos.presionada]}
               >
-                <Text style={estilos.botonTexto}>Agregar propiedad</Text>
+                <Text style={[tipo.boton, estilos.botonTextoAmbar]}>Agregar propiedad</Text>
               </Pressable>
             </View>
             </CartelEntrada>
@@ -247,10 +247,10 @@ function BarraInicio({ paddingSuperior, onBloquear }: { paddingSuperior: number;
   return (
     <View style={[estilos.barra, { paddingTop: paddingSuperior }]}>
       <View style={estilos.saludoBloque}>
-        <Text style={estilos.saludo} numberOfLines={1}>
+        <Text style={[tipo.tituloPantalla, estilos.saludo]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4}>
           {saludo()}
         </Text>
-        <Text style={estilos.bajada} numberOfLines={1}>
+        <Text style={[tipo.texto, estilos.bajada]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
           Estado de tus cuentas
         </Text>
       </View>
@@ -286,8 +286,12 @@ function Contador({
       onPress={onPress}
       style={[estilos.contador, activo && { backgroundColor: tono.fondo, borderColor: tono.fondo }]}
     >
-      <Text style={[estilos.contadorValor, { color: tono.texto }]}>{valor}</Text>
-      <Text style={estilos.contadorEtiqueta}>{etiqueta}</Text>
+      <Text style={[tipo.numero, estilos.contadorValor, { color: tono.texto }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+        {valor}
+      </Text>
+      <Text style={[tipo.semi, estilos.contadorEtiqueta]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
+        {etiqueta}
+      </Text>
     </Pressable>
   );
 }
@@ -303,15 +307,15 @@ function BloqueMoneda({
 }) {
   return (
     <View style={estilos.monedaBloque}>
-      <Text style={estilos.moneda}>{moneda}</Text>
+      <Text style={[tipo.negrita, estilos.moneda]}>{moneda}</Text>
       <View style={estilos.par}>
         <View style={estilos.metrica}>
-          <Text style={estilos.metricaEtiqueta}>A pagar</Text>
-          <Text style={estilos.metricaValor}>{aPagar}</Text>
+          <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A pagar</Text>
+          <Text style={[tipo.numero, estilos.metricaValor]}>{aPagar}</Text>
         </View>
         <View style={[estilos.metrica, estilos.metricaCobrar]}>
-          <Text style={[estilos.metricaEtiqueta, estilos.cobrar]}>A cobrar</Text>
-          <Text style={[estilos.metricaValor, estilos.cobrar]}>{aCobrar}</Text>
+          <Text style={[tipo.semi, estilos.metricaEtiqueta, estilos.cobrar]}>A cobrar</Text>
+          <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>{aCobrar}</Text>
         </View>
       </View>
     </View>
@@ -332,7 +336,7 @@ const estilos = StyleSheet.create({
   },
   flex: { flex: 1 },
   fotoRecorte: {
-    height: ALTO_CON_PROPIEDADES,
+    minHeight: ALTO_CON_PROPIEDADES,
   },
   barra: {
     flexDirection: "row",
@@ -345,18 +349,17 @@ const estilos = StyleSheet.create({
   saludoBloque: {
     flex: 1,
     minWidth: 0,
-    paddingTop: 2,
   },
   saludo: {
     color: formulario.blanco,
-    fontSize: 26,
-    fontWeight: "700",
-    letterSpacing: -0.5,
+    width: "100%",
   },
   bajada: {
-    marginTop: 2,
+    marginTop: 8,
     color: "rgba(255,255,255,0.88)",
     fontSize: 15,
+    lineHeight: 20,
+    width: "100%",
   },
   icono: {
     width: 40,
@@ -397,14 +400,16 @@ const estilos = StyleSheet.create({
   },
   contadorValor: {
     fontSize: 22,
-    fontWeight: "700",
-    letterSpacing: -0.4,
+    lineHeight: 26,
+    width: "100%",
+    textAlign: "center",
   },
   contadorEtiqueta: {
     fontSize: 11,
-    fontWeight: "700",
+    lineHeight: 14,
     color: formulario.texto,
     textAlign: "center",
+    width: "100%",
   },
   tarjeta: {
     backgroundColor: formulario.tarjeta,
@@ -421,21 +426,16 @@ const estilos = StyleSheet.create({
     gap: 8,
   },
   cartelTitulo: {
-    fontSize: 20,
-    fontWeight: "700",
     color: formulario.texto,
-    letterSpacing: -0.3,
   },
   tituloTarjeta: {
-    fontSize: 16,
-    fontWeight: "700",
     color: formulario.texto,
-    letterSpacing: -0.2,
+    flexShrink: 1,
   },
   mes: {
     color: formulario.verde,
-    fontWeight: "700",
     fontSize: 13,
+    lineHeight: 18,
   },
   ayuda: {
     color: formulario.textoSuave,
@@ -448,8 +448,8 @@ const estilos = StyleSheet.create({
   moneda: {
     alignSelf: "flex-start",
     color: formulario.verde,
-    fontWeight: "700",
     fontSize: 12,
+    lineHeight: 16,
     letterSpacing: 0.4,
   },
   par: {
@@ -470,13 +470,12 @@ const estilos = StyleSheet.create({
   metricaEtiqueta: {
     color: formulario.texto,
     fontSize: 12,
-    fontWeight: "700",
+    lineHeight: 16,
   },
   metricaValor: {
     color: formulario.texto,
     fontSize: 14,
-    fontWeight: "700",
-    letterSpacing: -0.2,
+    lineHeight: 18,
   },
   cobrar: {
     color: formulario.verde,
@@ -484,13 +483,12 @@ const estilos = StyleSheet.create({
   proximoPropiedad: {
     color: formulario.texto,
     fontSize: 15,
-    fontWeight: "600",
+    lineHeight: 20,
   },
   proximoMonto: {
     color: formulario.texto,
     fontSize: 22,
-    fontWeight: "700",
-    letterSpacing: -0.4,
+    lineHeight: 28,
   },
   lista: {
     gap: 12,
@@ -511,10 +509,7 @@ const estilos = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.28)",
   },
   vacioTitulo: {
-    fontSize: 24,
-    fontWeight: "700",
     color: "#FFFFFF",
-    letterSpacing: -0.4,
   },
   vacioDetalle: {
     color: "rgba(255,255,255,0.86)",
@@ -530,8 +525,12 @@ const estilos = StyleSheet.create({
   },
   botonTexto: {
     color: formulario.blanco,
-    fontSize: 16,
-    fontWeight: "700",
+  },
+  botonAmbar: {
+    backgroundColor: "#F2B35D",
+  },
+  botonTextoAmbar: {
+    color: "#2B211C",
   },
   presionada: {
     opacity: 0.82,

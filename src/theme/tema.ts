@@ -1,4 +1,4 @@
-import { StyleSheet } from "react-native";
+import { StyleSheet, type TextStyle } from "react-native";
 import type { EstadoCuenta } from "../types/models";
 
 export const colores = {
@@ -110,28 +110,120 @@ export function coloresEstado(estado: EstadoCuenta): { texto: string; fondo: str
   return { texto: colores.atrasado, fondo: colores.atrasadoFondo };
 }
 
-export const tipo = StyleSheet.create({
-  titulo: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: colores.tinta,
-    letterSpacing: -0.4,
-  },
-  seccion: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: colores.tintaSuave,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  cuerpo: {
-    fontSize: 16,
-    color: colores.tinta,
+/** Nombres de las fuentes cargadas. El peso va en el nombre, no en fontWeight. */
+export const familia = {
+  titulo: "PlusJakartaSans_700Bold",
+  texto: "PlusJakartaSans_400Regular",
+  semi: "PlusJakartaSans_600SemiBold",
+  negrita: "PlusJakartaSans_700Bold",
+} as const;
+
+/** Composición del título principal en Inicio, Propiedades, Vencimientos y Ajustes. */
+export const composicion = {
+  tituloBajoArea: 72,
+  titulo: 34,
+  tituloLinea: 42,
+  antesDelContenido: 32,
+  entreCantidadYFiltros: 28,
+  margen: 24,
+};
+
+type Cara = Pick<TextStyle, "fontFamily" | "fontWeight">;
+
+function caraPropia(nombre: string): Cara {
+  return { fontFamily: nombre };
+}
+
+function caraSistema(peso: NonNullable<TextStyle["fontWeight"]>): Cara {
+  return { fontWeight: peso };
+}
+
+function conCara(base: TextStyle, cara: Cara): TextStyle {
+  return { ...base, ...cara };
+}
+
+function crearHoja(propias: boolean) {
+  const titulo = propias ? caraPropia(familia.titulo) : caraSistema("700");
+  const texto = propias ? caraPropia(familia.texto) : caraSistema("400");
+  const semi = propias ? caraPropia(familia.semi) : caraSistema("600");
+  const negrita = propias ? caraPropia(familia.negrita) : caraSistema("700");
+
+  return StyleSheet.create({
+    tituloPantalla: conCara(
+      {
+        fontSize: composicion.titulo,
+        lineHeight: composicion.tituloLinea,
+        letterSpacing: -0.5,
+        includeFontPadding: false,
+      },
+      titulo,
+    ),
+    titulo: conCara(
+      {
+        fontSize: composicion.titulo,
+        lineHeight: composicion.tituloLinea,
+        color: colores.tinta,
+        letterSpacing: -0.5,
+        includeFontPadding: false,
+      },
+      titulo,
+    ),
+    cartel: conCara(
+      {
+        fontSize: 21,
+        lineHeight: 26,
+        includeFontPadding: false,
+      },
+      semi,
+    ),
+    seccion: conCara(
+      {
+        fontSize: 12,
+        color: colores.tintaSuave,
+        includeFontPadding: false,
+      },
+      semi,
+    ),
+    cuerpo: conCara({ fontSize: 16, color: colores.tinta, lineHeight: 22 }, texto),
+    ayuda: conCara({ fontSize: 13, color: colores.tintaSuave, lineHeight: 18 }, texto),
+    boton: conCara(
+      { fontSize: 16, lineHeight: 20, textAlign: "center", includeFontPadding: false },
+      semi,
+    ),
+    menu: conCara({ fontSize: 11, textAlign: "center", width: "100%", includeFontPadding: false }, semi),
+    filtro: conCara({ includeFontPadding: false }, semi),
+    numero: conCara({ includeFontPadding: false }, negrita),
+    texto,
+    semi,
+    negrita,
+  });
+}
+
+type Hoja = ReturnType<typeof crearHoja>;
+
+const caja: { hoja: Hoja } = { hoja: crearHoja(false) };
+let tipografiaPropia: boolean | null = null;
+
+export function definirTipografia(usarPropias: boolean) {
+  if (tipografiaPropia === usarPropias) return;
+  tipografiaPropia = usarPropias;
+  caja.hoja = crearHoja(usarPropias);
+}
+
+export function estiloTituloBarra(color: string): TextStyle {
+  const base: TextStyle = {
+    fontSize: 17,
     lineHeight: 22,
-  },
-  ayuda: {
-    fontSize: 13,
-    color: colores.tintaSuave,
-    lineHeight: 18,
+    color,
+    letterSpacing: -0.5,
+    includeFontPadding: false,
+  };
+  if (tipografiaPropia) return { ...base, fontFamily: familia.titulo };
+  return { ...base, fontWeight: "700" };
+}
+
+export const tipo = new Proxy({} as Hoja, {
+  get(_objetivo, clave: string) {
+    return caja.hoja[clave as keyof Hoja];
   },
 });

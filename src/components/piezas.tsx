@@ -7,7 +7,7 @@ import type { EstadoCuenta, EstadoPropiedad } from "../types/models";
 export function Marca({ clara = false }: { clara?: boolean }) {
   return (
     <View style={[estilos.marca, clara && estilos.marcaClara]}>
-      <Text style={[estilos.marcaTexto, clara && estilos.marcaTextoClara]}>Cx</Text>
+      <Text style={[tipo.negrita, estilos.marcaTexto, clara && estilos.marcaTextoClara]}>Cx</Text>
     </View>
   );
 }
@@ -16,7 +16,7 @@ export function Cargando({ claro = false }: { claro?: boolean }) {
   return (
     <View style={[estilos.carga, claro && estilos.cargaClara]}>
       <Marca clara={!claro} />
-      <Text style={[estilos.cargaTitulo, claro && estilos.cargaTituloClaro]}>Cuotix</Text>
+      <Text style={[tipo.cartel, estilos.cargaTitulo, claro && estilos.cargaTituloClaro]}>Cuotix</Text>
     </View>
   );
 }
@@ -37,7 +37,7 @@ export function Aviso({ texto, tono = "aviso" }: { texto: string; tono?: "aviso"
   const alerta = tono === "alerta";
   return (
     <View style={[estilos.aviso, alerta ? estilos.avisoAlerta : estilos.avisoAviso]}>
-      <Text style={[estilos.avisoTexto, alerta ? estilos.avisoTextoAlerta : estilos.avisoTextoAviso]}>{texto}</Text>
+      <Text style={[tipo.texto, estilos.avisoTexto, alerta ? estilos.avisoTextoAlerta : estilos.avisoTextoAviso]}>{texto}</Text>
     </View>
   );
 }
@@ -57,11 +57,11 @@ export function Vacio({
 }) {
   return (
     <Tarjeta vidrio={vidrio}>
-      <Text style={estilos.vacioTitulo}>{titulo}</Text>
+      <Text style={[tipo.cartel, estilos.vacioTitulo]}>{titulo}</Text>
       <Text style={tipo.ayuda}>{detalle}</Text>
       {accion && onAccion ? (
         <Pressable onPress={onAccion} style={estilos.vacioAccion}>
-          <Text style={estilos.vacioAccionTexto}>{accion}</Text>
+          <Text style={[tipo.boton, estilos.vacioAccionTexto]}>{accion}</Text>
         </Pressable>
       ) : null}
     </Tarjeta>
@@ -72,7 +72,7 @@ export function FilaDato({ etiqueta, valor, destacado = false }: { etiqueta: str
   return (
     <View style={estilos.filaDato}>
       <Text style={tipo.ayuda}>{etiqueta}</Text>
-      <Text style={[estilos.filaValor, destacado && estilos.filaValorDestacado]}>{valor}</Text>
+      <Text style={[tipo.semi, estilos.filaValor, destacado && estilos.filaValorDestacado]}>{valor}</Text>
     </View>
   );
 }
@@ -88,7 +88,7 @@ export function EstadoBadge({
 }) {
   return (
     <View style={[estilos.badge, { backgroundColor: fondo }]}>
-      <Text style={[estilos.badgeTexto, { color: tinta }]}>{texto}</Text>
+      <Text style={[tipo.negrita, estilos.badgeTexto, { color: tinta }]}>{texto}</Text>
     </View>
   );
 }
@@ -115,7 +115,7 @@ export function AccionHeader({
 }) {
   return (
     <Pressable onPress={onPress} hitSlop={8} style={estilos.accionHeader}>
-      <Text style={[estilos.accionHeaderTexto, clara && estilos.accionHeaderClara]}>{etiqueta}</Text>
+      <Text style={[tipo.boton, estilos.accionHeaderTexto, clara && estilos.accionHeaderClara]}>{etiqueta}</Text>
     </Pressable>
   );
 }
@@ -137,7 +137,6 @@ const estilos = StyleSheet.create({
   },
   marcaTexto: {
     color: colores.bloqueoTexto,
-    fontWeight: "700",
     fontSize: 18,
     letterSpacing: -0.4,
   },
@@ -156,9 +155,6 @@ const estilos = StyleSheet.create({
   },
   cargaTitulo: {
     color: colores.bloqueoTexto,
-    fontSize: 28,
-    fontWeight: "700",
-    letterSpacing: -0.5,
   },
   cargaTituloClaro: {
     color: colores.tinta,
@@ -186,8 +182,6 @@ const estilos = StyleSheet.create({
   avisoTextoAviso: { color: colores.porVencer },
   avisoTextoAlerta: { color: colores.atrasado },
   vacioTitulo: {
-    fontSize: 18,
-    fontWeight: "700",
     color: colores.tinta,
   },
   vacioAccion: {
@@ -195,7 +189,6 @@ const estilos = StyleSheet.create({
   },
   vacioAccionTexto: {
     color: colores.acento,
-    fontWeight: "700",
     fontSize: 15,
   },
   filaDato: {
@@ -212,7 +205,6 @@ const estilos = StyleSheet.create({
     textAlign: "right",
     color: colores.tinta,
     fontSize: 15,
-    fontWeight: "600",
   },
   filaValorDestacado: {
     color: colores.acentoProfundo,
@@ -226,14 +218,13 @@ const estilos = StyleSheet.create({
   },
   badgeTexto: {
     fontSize: 12,
-    fontWeight: "700",
+    lineHeight: 16,
   },
   accionHeader: {
     paddingHorizontal: 4,
   },
   accionHeaderTexto: {
     color: colores.acento,
-    fontWeight: "700",
     fontSize: 16,
   },
   accionHeaderClara: {

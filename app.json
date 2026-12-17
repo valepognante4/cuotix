@@ -40,7 +40,8 @@
           "photosPermission": "Cuotix usa tus fotos para la ficha de la propiedad.",
           "cameraPermission": "Cuotix usa la cámara para fotografiar la propiedad."
         }
-      ]
+      ],
+      "expo-font"
     ]
   }
 }

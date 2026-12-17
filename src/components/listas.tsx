@@ -52,22 +52,22 @@ export function TarjetaPropiedadInicio({
           style={estilos.fichaVelo}
         >
           <View style={estilos.fichaFila}>
-            <Text style={estilos.fichaTitulo} numberOfLines={1}>
+            <Text style={[tipo.cartel, estilos.fichaTitulo]}>
               {propiedad.titulo}
             </Text>
             {tono ? (
               <View style={[estilos.badgeInicio, { backgroundColor: tono.fondo }]}>
-                <Text style={[estilos.badgeInicioTexto, { color: tono.texto }]}>{etiqueta}</Text>
+                <Text style={[tipo.negrita, estilos.badgeInicioTexto, { color: tono.texto }]}>{etiqueta}</Text>
               </View>
             ) : null}
           </View>
-          <Text style={estilos.fichaOperacion}>{ETIQUETA_OPERACION[propiedad.tipoOperacion]}</Text>
+          <Text style={[tipo.semi, estilos.fichaOperacion]}>{ETIQUETA_OPERACION[propiedad.tipoOperacion]}</Text>
           {totales > 0 ? (
             <>
               <View style={estilos.barra}>
                 <View style={[estilos.barraRelleno, { width: `${avance}%` }]} />
               </View>
-              <Text style={estilos.fichaCuotas}>
+              <Text style={[tipo.texto, estilos.fichaCuotas]}>
                 {pagadas} de {totales} cuotas
               </Text>
             </>
@@ -93,20 +93,20 @@ export function FilaObligacion({
   return (
     <View style={estilos.fila}>
       <Pressable onPress={onPress} style={({ pressed }) => [estilos.flex, pressed && estilos.presionada]}>
-        <Text style={estilos.titulo} numberOfLines={1}>
+        <Text style={[tipo.negrita, estilos.titulo]}>
           {item.etiqueta}
         </Text>
-        <Text style={tipo.ayuda} numberOfLines={1}>
+        <Text style={tipo.ayuda}>
           {item.tituloPropiedad}
         </Text>
-        <Text style={[estilos.plazo, vencido && estilos.plazoVencido]}>
+        <Text style={[tipo.semi, estilos.plazo, vencido && estilos.plazoVencido]}>
           {textoPlazo(item.fechaVencimiento, hoy)} · {formatoFecha(item.fechaVencimiento)}
         </Text>
       </Pressable>
       <View style={estilos.lado}>
-        <Text style={estilos.monto}>{formatoMoneda(item.monto, item.moneda)}</Text>
+        <Text style={[tipo.numero, estilos.monto]}>{formatoMoneda(item.monto, item.moneda)}</Text>
         <Pressable onPress={onPagar} hitSlop={6} style={estilos.pagar}>
-          <Text style={estilos.pagarTexto}>Pagar</Text>
+          <Text style={[tipo.boton, estilos.pagarTexto]}>Pagar</Text>
         </Pressable>
       </View>
     </View>
@@ -136,14 +136,14 @@ const estilos = StyleSheet.create({
   },
   titulo: {
     fontSize: 16,
-    fontWeight: "700",
+    lineHeight: 22,
     color: colores.tinta,
   },
   plazo: {
     marginTop: 4,
     color: colores.porVencer,
     fontSize: 13,
-    fontWeight: "600",
+    lineHeight: 18,
   },
   plazoVencido: {
     color: colores.atrasado,
@@ -154,15 +154,15 @@ const estilos = StyleSheet.create({
   },
   monto: {
     color: colores.tinta,
-    fontWeight: "700",
     fontSize: 14,
+    lineHeight: 18,
+    textAlign: "right",
   },
   pagar: {
     paddingVertical: 4,
   },
   pagarTexto: {
     color: colores.acento,
-    fontWeight: "700",
     fontSize: 14,
   },
   ficha: {
@@ -209,14 +209,11 @@ const estilos = StyleSheet.create({
   fichaTitulo: {
     flex: 1,
     color: "#FFFFFF",
-    fontSize: 18,
-    fontWeight: "700",
-    letterSpacing: -0.3,
   },
   fichaOperacion: {
     color: "rgba(255,255,255,0.86)",
     fontSize: 13,
-    fontWeight: "600",
+    lineHeight: 18,
   },
   fichaCuotas: {
     color: "rgba(255,255,255,0.86)",
@@ -241,6 +238,6 @@ const estilos = StyleSheet.create({
   },
   badgeInicioTexto: {
     fontSize: 11,
-    fontWeight: "700",
+    lineHeight: 14,
   },
 });

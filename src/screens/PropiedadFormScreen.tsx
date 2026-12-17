@@ -39,7 +39,7 @@ import {
 } from "../components/fichaPropiedad";
 import { Vacio } from "../components/piezas";
 import { copiarFoto, borrarFoto, esFotoGuardada, uriDeFoto } from "../storage/fotos";
-import { espacio, formulario, radio } from "../theme/tema";
+import { espacio, formulario, radio, tipo } from "../theme/tema";
 import {
   ESTADOS_PROPIEDAD,
   MONEDAS,
@@ -373,7 +373,7 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
           </TarjetaFicha>
 
           <TarjetaFicha titulo="Características">
-            <Text style={estilos.opcional}>Todas opcionales.</Text>
+            <Text style={[tipo.texto, estilos.opcional]}>Todas opcionales.</Text>
             {esTerreno ? null : (
               <>
                 <CampoFicha
@@ -518,7 +518,7 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
             onPress={() => void guardar()}
             style={({ pressed }) => [estilos.guardar, (pressed || guardando) && estilos.guardarApagado]}
           >
-            <Text style={estilos.guardarTexto}>{guardando ? "Guardando…" : "Guardar propiedad"}</Text>
+            <Text style={[tipo.boton, estilos.guardarTexto]}>{guardando ? "Guardando…" : "Guardar propiedad"}</Text>
           </Pressable>
         </SafeAreaView>
       </KeyboardAvoidingView>
@@ -532,8 +532,10 @@ function Encabezado({ titulo, bajada, onVolver }: { titulo: string; bajada: stri
       <Pressable onPress={onVolver} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
         <Ionicons name="chevron-back" size={26} color={formulario.texto} />
       </Pressable>
-      <Text style={estilos.titulo}>{titulo}</Text>
-      <Text style={estilos.bajada}>{bajada}</Text>
+      <Text style={[tipo.titulo, estilos.titulo]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
+        {titulo}
+      </Text>
+      <Text style={[tipo.texto, estilos.bajada]}>{bajada}</Text>
     </View>
   );
 }
@@ -556,10 +558,8 @@ const estilos = StyleSheet.create({
     gap: 4,
   },
   titulo: {
-    fontSize: 28,
-    fontWeight: "700",
     color: formulario.texto,
-    letterSpacing: -0.4,
+    width: "100%",
   },
   bajada: {
     fontSize: 15,
@@ -592,6 +592,6 @@ const estilos = StyleSheet.create({
   guardarTexto: {
     color: formulario.blanco,
     fontSize: 17,
-    fontWeight: "700",
+    lineHeight: 22,
   },
 });

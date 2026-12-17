@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { PuntosClave, TecladoNumerico } from "../components/TecladoNumerico";
 import { Marca } from "../components/piezas";
 import { FilaInterruptor } from "../components/controles";
-import { colores, espacio } from "../theme/tema";
+import { colores, espacio, tipo } from "../theme/tema";
 
 export function ConfigurarClaveScreen() {
   const auth = useAuth();
@@ -63,8 +63,10 @@ export function ConfigurarClaveScreen() {
     <SafeAreaView style={estilos.base} edges={["top", "bottom", "left", "right"]}>
       <View style={estilos.cabecera}>
         <Marca />
-        <Text style={estilos.nombre}>Cuotix</Text>
-        <Text style={estilos.detalle}>
+        <Text style={[tipo.cartel, estilos.nombre]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+          Cuotix
+        </Text>
+        <Text style={[tipo.texto, estilos.detalle]}>
           {paso === "crear"
             ? "Creá una clave numérica. Queda cifrada en el llavero del teléfono."
             : "Repetí la clave para confirmarla."}
@@ -73,7 +75,7 @@ export function ConfigurarClaveScreen() {
 
       <View style={estilos.centro}>
         <PuntosClave cantidad={clave.length} total={totalPuntos} />
-        {error ? <Text style={estilos.error}>{error}</Text> : <Text style={estilos.pista}>4 a 8 dígitos</Text>}
+        {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : <Text style={[tipo.texto, estilos.pista]}>4 a 8 dígitos</Text>}
       </View>
 
       <View style={estilos.abajo}>
@@ -88,14 +90,14 @@ export function ConfigurarClaveScreen() {
           </View>
         ) : null}
         {paso === "confirmar" && !auth.biometriaDisponible ? (
-          <Text style={estilos.pista}>Este teléfono no tiene biometría configurada. La clave es el acceso.</Text>
+          <Text style={[tipo.texto, estilos.pista]}>Este teléfono no tiene biometría configurada. La clave es el acceso.</Text>
         ) : null}
         <Pressable
           style={[estilos.continuar, guardando && estilos.atenuado]}
           disabled={guardando}
           onPress={() => void (paso === "crear" ? continuar() : guardar())}
         >
-          <Text style={estilos.continuarTexto}>
+          <Text style={[tipo.boton, estilos.continuarTexto]}>
             {guardando ? "Guardando…" : paso === "crear" ? "Continuar" : "Guardar clave"}
           </Text>
         </Pressable>
@@ -108,7 +110,7 @@ export function ConfigurarClaveScreen() {
               setError(null);
             }}
           >
-            <Text style={estilos.secundario}>Elegir otra clave</Text>
+            <Text style={[tipo.semi, estilos.secundario]}>Elegir otra clave</Text>
           </Pressable>
         ) : null}
         <TecladoNumerico
@@ -135,9 +137,8 @@ const estilos = StyleSheet.create({
   },
   nombre: {
     color: colores.bloqueoTexto,
-    fontSize: 32,
-    fontWeight: "700",
-    letterSpacing: -0.6,
+    width: "100%",
+    textAlign: "center",
   },
   detalle: {
     color: colores.bloqueoSuave,
@@ -176,8 +177,6 @@ const estilos = StyleSheet.create({
   },
   continuarTexto: {
     color: colores.bloqueo,
-    fontWeight: "700",
-    fontSize: 16,
   },
   atenuado: {
     opacity: 0.6,
@@ -185,6 +184,7 @@ const estilos = StyleSheet.create({
   secundario: {
     color: colores.bloqueoSuave,
     textAlign: "center",
-    fontWeight: "600",
+    fontSize: 15,
+    lineHeight: 20,
   },
 });

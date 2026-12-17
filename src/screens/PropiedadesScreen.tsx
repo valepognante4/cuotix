@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, Easing, Image, PixelRatio, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import type { CompositeScreenProps } from "@react-navigation/native";
@@ -12,11 +12,13 @@ import { useCartera } from "../hooks/useCartera";
 import { PantallaBase } from "../components/PantallaBase";
 import { uriDeFoto } from "../storage/fotos";
 import { ALTO_MENU } from "../ui/recorrido";
+import { composicion, tipo } from "../theme/tema";
 import { ESTADOS_CUENTA, type EstadoCuenta, type Propiedad } from "../types/models";
 import type { PropiedadesStackParamList, RootStackParamList } from "../navigation/types";
 
 const AMBAR = "#F2B35D";
 const TINTA_BOTON = "#2B211C";
+const SEPARACION = 6;
 
 type Props = CompositeScreenProps<
   NativeStackScreenProps<PropiedadesStackParamList, "Lista">,
@@ -24,20 +26,35 @@ type Props = CompositeScreenProps<
 >;
 type Filtro = "todas" | EstadoCuenta;
 
+const VENTANAS: { id: Filtro; etiqueta: string }[] = [
+  { id: "todas", etiqueta: "Todas" },
+  ...ESTADOS_CUENTA.map((estado) => ({ id: estado, etiqueta: ETIQUETA_ESTADO_CUENTA[estado] })),
+];
+
 export function PropiedadesScreen({ navigation, route }: Props) {
   const { datos } = useDatos();
   const cartera = useCartera();
   const insets = useSafeAreaInsets();
   const [filtro, setFiltro] = useState<Filtro>(route.params?.filtro ?? "todas");
   const [reducir, setReducir] = useState(false);
+  const [definido, setDefinido] = useState(false);
+  const entradaPanel = useRef(new Animated.Value(0)).current;
+  const desplazar = useMemo(
+    () => entradaPanel.interpolate({ inputRange: [0, 1], outputRange: [340, 0] }),
+    [entradaPanel],
+  );
 
   useEffect(() => {
     let vigente = true;
     AccessibilityInfo.isReduceMotionEnabled()
       .then((valor) => {
-        if (vigente) setReducir(valor);
+        if (!vigente) return;
+        setReducir(valor);
+        setDefinido(true);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (vigente) setDefinido(true);
+      });
     const suscripcion = AccessibilityInfo.addEventListener("reduceMotionChanged", (valor) => {
       setReducir(valor);
     });
@@ -46,6 +63,22 @@ export function PropiedadesScreen({ navigation, route }: Props) {
       suscripcion.remove();
     };
   }, []);
+
+  useEffect(() => {
+    if (!definido) return;
+    if (reducir) {
+      entradaPanel.setValue(1);
+      return;
+    }
+    const animacion = Animated.timing(entradaPanel, {
+      toValue: 1,
+      duration: 460,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animacion.start();
+    return () => animacion.stop();
+  }, [definido, entradaPanel, reducir]);
 
   useFocusEffect(
     useCallback(() => {
@@ -86,115 +119,207 @@ export function PropiedadesScreen({ navigation, route }: Props) {
   return (
     <PantallaBase sobrePestanas velo scroll={false} contenidoStyle={estilos.lienzo}>
       <View style={estilos.marco}>
-        <ScrollView
-          style={estilos.flex}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={[
-            estilos.scroll,
-            !hayPropiedades || sinResultados ? estilos.scrollCrece : null,
-            { paddingTop: Math.max(insets.top, 24) + 12, paddingBottom: aireMenu + (hayPropiedades ? 92 : 28) },
-          ]}
-        >
-          <View style={estilos.encabezado}>
-            <Text style={estilos.titulo}>Propiedades</Text>
-            <Text style={estilos.cantidad}>{cantidad}</Text>
-          </View>
+        <View style={[estilos.cabeza, { paddingTop: insets.top + composicion.tituloBajoArea }]}>
+          <Text style={[tipo.tituloPantalla, estilos.titulo]} adjustsFontSizeToFit minimumFontScale={0.35} numberOfLines={1}>
+            Propiedades
+          </Text>
+          <Text style={[tipo.semi, estilos.cantidad]}>{cantidad}</Text>
+          <Ventanas filtro={filtro} conteos={conteos} reducir={reducir || !definido} onElegir={aplicarFiltro} />
+        </View>
 
-          <View style={estilos.filtros}>
-            <Pildora
-              etiqueta="Todas"
-              cantidad={conteos.todas}
-              activo={filtro === "todas"}
-              onPress={() => aplicarFiltro("todas")}
-            />
-            {ESTADOS_CUENTA.map((estado) => (
-              <Pildora
-                key={estado}
-                etiqueta={ETIQUETA_ESTADO_CUENTA[estado]}
-                cantidad={conteos[estado]}
-                activo={filtro === estado}
-                onPress={() => aplicarFiltro(estado)}
-              />
-            ))}
-          </View>
-
-          {!hayPropiedades ? (
-            <View style={estilos.centro}>
-              <View style={estilos.vidrio}>
-                <View style={estilos.brillo}>
-                  <View style={estilos.brilloNucleo}>
-                    <Ionicons name="key" size={30} color={AMBAR} />
+        <View style={estilos.hueco}>
+          <Animated.View
+            style={[
+              estilos.panel,
+              hayPropiedades ? estilos.panelCrece : estilos.panelCorto,
+              { marginBottom: aireMenu, transform: [{ translateY: desplazar }] },
+            ]}
+          >
+            {!hayPropiedades ? (
+              <View style={estilos.vacio}>
+                <View style={estilos.vacioFila}>
+                  <Llave animar={definido && !reducir} />
+                  <View style={estilos.vacioTextos}>
+                    <Text style={[tipo.cartel, estilos.vacioTitulo]}>Sin propiedades</Text>
+                    <Text style={[tipo.texto, estilos.vacioTexto]}>La primera ficha puede ser una compra financiada o una venta.</Text>
                   </View>
                 </View>
-                <Text style={estilos.vacioTitulo}>Sin propiedades</Text>
-                <Text style={estilos.vacioTexto}>La primera ficha puede ser una compra financiada o una venta.</Text>
                 <Pressable
                   accessibilityRole="button"
                   onPress={agregar}
                   style={({ pressed }) => [estilos.boton, pressed && estilos.botonPresionado]}
                 >
-                  <Text style={estilos.botonTexto}>Agregar propiedad</Text>
+                  <Text style={[tipo.boton, estilos.botonTexto]}>Agregar propiedad</Text>
                 </Pressable>
               </View>
-            </View>
-          ) : sinResultados ? (
-            <View style={estilos.centro}>
-              <View style={estilos.vidrio}>
-                <Text style={estilos.filtroVacio}>No hay propiedades en este filtro</Text>
+            ) : sinResultados ? (
+              <View style={estilos.filtroVacioCaja}>
+                <Text style={[tipo.semi, estilos.filtroVacio]}>No hay propiedades en este filtro</Text>
               </View>
-            </View>
-          ) : (
-            <View key={filtro} style={estilos.lista}>
-              {ordenadas.map((propiedad, indice) => (
-                <TarjetaPropiedad
-                  key={propiedad.id}
-                  propiedad={propiedad}
-                  resumen={cartera.porId[propiedad.id]}
-                  indice={indice}
-                  reducir={reducir}
-                  onPress={() => navigation.navigate("PropiedadDetalle", { id: propiedad.id })}
-                />
-              ))}
-            </View>
-          )}
-        </ScrollView>
+            ) : (
+              <ScrollView
+                key={filtro}
+                style={estilos.flex}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={estilos.lista}
+              >
+                {ordenadas.map((propiedad, indice) => (
+                  <TarjetaPropiedad
+                    key={propiedad.id}
+                    propiedad={propiedad}
+                    resumen={cartera.porId[propiedad.id]}
+                    indice={indice}
+                    reducir={reducir}
+                    preparado={definido}
+                    onPress={() => navigation.navigate("PropiedadDetalle", { id: propiedad.id })}
+                  />
+                ))}
+              </ScrollView>
+            )}
 
-        {hayPropiedades ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Agregar propiedad"
-            onPress={agregar}
-            style={({ pressed }) => [estilos.flotante, { bottom: aireMenu + 16 }, pressed && estilos.botonPresionado]}
-          >
-            <Ionicons name="add" size={30} color={TINTA_BOTON} />
-          </Pressable>
-        ) : null}
+            {hayPropiedades ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Agregar propiedad"
+                onPress={agregar}
+                style={({ pressed }) => [estilos.flotante, pressed && estilos.botonPresionado]}
+              >
+                <Ionicons name="add" size={30} color={TINTA_BOTON} />
+              </Pressable>
+            ) : null}
+          </Animated.View>
+        </View>
       </View>
     </PantallaBase>
   );
 }
 
-function Pildora({
-  etiqueta,
-  cantidad,
-  activo,
-  onPress,
+function Ventanas({
+  filtro,
+  conteos,
+  reducir,
+  onElegir,
 }: {
-  etiqueta: string;
-  cantidad: number;
-  activo: boolean;
-  onPress: () => void;
+  filtro: Filtro;
+  conteos: Record<Filtro, number>;
+  reducir: boolean;
+  onElegir: (siguiente: Filtro) => void;
 }) {
+  const [ancho, setAncho] = useState(0);
+  const puesto = useRef(false);
+  const anchoPrevio = useRef(0);
+  const x = useRef(new Animated.Value(0)).current;
+  const indice = Math.max(0, VENTANAS.findIndex((ventana) => ventana.id === filtro));
+  const celda = ancho > 0 ? (ancho - SEPARACION * (VENTANAS.length - 1)) / VENTANAS.length : 0;
+  const escalaLetra = PixelRatio.getFontScale();
+  const altoVentana = Math.max(74, Math.ceil(16 + 26 * escalaLetra + 2 + 26 * escalaLetra));
+
+  useEffect(() => {
+    if (celda <= 0) return;
+    const destino = indice * (celda + SEPARACION);
+    const reacomodo = anchoPrevio.current !== 0 && anchoPrevio.current !== ancho;
+    anchoPrevio.current = ancho;
+    if (reducir || !puesto.current || reacomodo) {
+      x.setValue(destino);
+      puesto.current = true;
+      return;
+    }
+    const animacion = Animated.timing(x, {
+      toValue: destino,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animacion.start();
+    return () => animacion.stop();
+  }, [ancho, celda, indice, reducir, x]);
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: activo }}
-      onPress={onPress}
-      style={[estilos.pildora, activo && estilos.pildoraActiva]}
+    <View
+      collapsable={false}
+      style={estilos.ventanas}
+      onLayout={(evento) => setAncho(evento.nativeEvent.layout.width)}
     >
-      <Text style={[estilos.pildoraTexto, activo && estilos.pildoraTextoActivo]}>{etiqueta}</Text>
-      <Text style={[estilos.pildoraCantidad, activo && estilos.pildoraTextoActivo]}>{cantidad}</Text>
-    </Pressable>
+      <View pointerEvents="none" style={estilos.filaVentanas}>
+        {VENTANAS.map((ventana) => (
+          <View key={ventana.id} style={[estilos.marcoVentana, { minHeight: altoVentana }]} />
+        ))}
+      </View>
+      {celda > 0 ? (
+        <Animated.View pointerEvents="none" style={[estilos.encendido, { width: celda, transform: [{ translateX: x }] }]}>
+          <View style={estilos.halo} />
+          <View style={estilos.encendidoColor} />
+        </Animated.View>
+      ) : null}
+      <View style={estilos.filaToque}>
+        {VENTANAS.map((ventana) => {
+          const activo = filtro === ventana.id;
+          return (
+            <Pressable
+              key={ventana.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: activo }}
+              accessibilityLabel={`${ventana.etiqueta}, ${conteos[ventana.id]}`}
+              onPress={() => onElegir(ventana.id)}
+              style={estilos.toque}
+            >
+              <Text
+                style={[tipo.numero, estilos.numero, activo && estilos.textoActivo]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.5}
+              >
+                {conteos[ventana.id]}
+              </Text>
+              <Text
+                style={[tipo.filtro, estilos.nombre, activo && estilos.textoActivo]}
+                numberOfLines={2}
+                adjustsFontSizeToFit
+                minimumFontScale={0.45}
+              >
+                {ventana.etiqueta}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function Llave({ animar }: { animar: boolean }) {
+  const giro = useRef(new Animated.Value(0)).current;
+  const rotacion = useMemo(
+    () => giro.interpolate({ inputRange: [-1, 0, 1], outputRange: ["-8deg", "0deg", "10deg"] }),
+    [giro],
+  );
+
+  useEffect(() => {
+    if (!animar) {
+      giro.setValue(0);
+      return;
+    }
+    const animacion = Animated.sequence([
+      Animated.timing(giro, { toValue: 1, duration: 160, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(giro, { toValue: -0.7, duration: 210, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      Animated.timing(giro, { toValue: 0.28, duration: 170, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      Animated.timing(giro, { toValue: 0, duration: 190, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+    ]);
+    const reloj = setTimeout(() => animacion.start(), 200);
+    return () => {
+      clearTimeout(reloj);
+      animacion.stop();
+    };
+  }, [animar, giro]);
+
+  return (
+    <Animated.View style={{ transform: [{ rotate: rotacion }] }}>
+      <View style={estilos.brillo}>
+        <View style={estilos.brilloNucleo}>
+          <Ionicons name="key" size={24} color={AMBAR} />
+        </View>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -203,22 +328,25 @@ function TarjetaPropiedad({
   resumen,
   indice,
   reducir,
+  preparado,
   onPress,
 }: {
   propiedad: Propiedad;
   resumen?: ResumenPropiedad;
   indice: number;
   reducir: boolean;
+  preparado: boolean;
   onPress: () => void;
 }) {
   const uri = uriDeFoto(propiedad.foto);
   const totales = resumen?.cuotasTotales ?? 0;
   const pagadas = resumen?.cuotasPagadas ?? 0;
   const avance = totales > 0 ? Math.min(100, Math.round((pagadas / totales) * 100)) : 0;
-  const opacidad = useRef(new Animated.Value(reducir ? 1 : 0)).current;
-  const subida = useRef(new Animated.Value(reducir ? 0 : 16)).current;
+  const opacidad = useRef(new Animated.Value(0)).current;
+  const subida = useRef(new Animated.Value(16)).current;
 
   useEffect(() => {
+    if (!preparado) return;
     if (reducir) {
       opacidad.setValue(1);
       subida.setValue(0);
@@ -242,7 +370,7 @@ function TarjetaPropiedad({
     ]);
     entrada.start();
     return () => entrada.stop();
-  }, [indice, opacidad, reducir, subida]);
+  }, [indice, opacidad, preparado, reducir, subida]);
 
   return (
     <Animated.View style={{ opacity: opacidad, transform: [{ translateY: subida }] }}>
@@ -261,23 +389,17 @@ function TarjetaPropiedad({
           </View>
         )}
         <View style={estilos.cuerpo}>
-          <Text style={estilos.tarjetaTitulo} numberOfLines={2}>
-            {propiedad.titulo}
-          </Text>
-          <Text style={estilos.direccion} numberOfLines={2}>
-            {propiedad.direccion}
-          </Text>
+          <Text style={[tipo.cartel, estilos.tarjetaTitulo]}>{propiedad.titulo}</Text>
+          <Text style={[tipo.texto, estilos.direccion]}>{propiedad.direccion}</Text>
           {resumen ? (
             <View style={estilos.estado}>
-              <Text style={estilos.estadoTexto}>{ETIQUETA_ESTADO_CUENTA[resumen.estado]}</Text>
+              <Text style={[tipo.negrita, estilos.estadoTexto]}>{ETIQUETA_ESTADO_CUENTA[resumen.estado]}</Text>
             </View>
           ) : null}
           <View style={estilos.barra}>
             <View style={[estilos.barraRelleno, { width: `${avance}%` }]} />
           </View>
-          <Text style={estilos.cuotas}>
-            {totales > 0 ? `${pagadas} de ${totales} cuotas` : "Sin cuotas"}
-          </Text>
+          <Text style={[tipo.semi, estilos.cuotas]}>{totales > 0 ? `${pagadas} de ${totales} cuotas` : "Sin cuotas"}</Text>
         </View>
       </Pressable>
     </Animated.View>
@@ -297,110 +419,161 @@ const estilos = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  scroll: {
-    paddingHorizontal: 20,
-    gap: 18,
-  },
-  scrollCrece: {
-    flexGrow: 1,
-  },
-  encabezado: {
-    gap: 4,
+  cabeza: {
+    paddingHorizontal: composicion.margen,
+    flexShrink: 0,
   },
   titulo: {
     color: "#FFFFFF",
-    fontSize: 34,
-    fontWeight: "700",
-    letterSpacing: -0.6,
+    width: "100%",
   },
   cantidad: {
+    marginTop: composicion.antesDelContenido,
+    marginBottom: composicion.entreCantidadYFiltros,
     color: "rgba(255,255,255,0.78)",
     fontSize: 16,
-    fontWeight: "600",
+    lineHeight: 22,
   },
-  filtros: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
+  ventanas: {
+    position: "relative",
   },
-  pildora: {
+  filaVentanas: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: 999,
+    gap: SEPARACION,
+  },
+  marcoVentana: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 74,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.28)",
     backgroundColor: "rgba(18,22,26,0.42)",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
   },
-  pildoraActiva: {
+  encendido: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  halo: {
+    position: "absolute",
+    top: -4,
+    right: -3,
+    bottom: -4,
+    left: -3,
+    borderRadius: 22,
+    backgroundColor: "rgba(242,179,93,0.38)",
+  },
+  encendidoColor: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 18,
     backgroundColor: AMBAR,
-    borderColor: AMBAR,
   },
-  pildoraTexto: {
+  filaToque: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    flexDirection: "row",
+    gap: SEPARACION,
+  },
+  toque: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  numero: {
     color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 22,
+    lineHeight: 26,
+    textAlign: "center",
+    width: "100%",
   },
-  pildoraCantidad: {
-    color: "rgba(255,255,255,0.82)",
-    fontSize: 14,
-    fontWeight: "700",
+  nombre: {
+    color: "rgba(255,255,255,0.88)",
+    fontSize: 11,
+    lineHeight: 13,
+    textAlign: "center",
+    width: "100%",
   },
-  pildoraTextoActivo: {
+  textoActivo: {
     color: TINTA_BOTON,
   },
-  lista: {
+  hueco: {
+    flex: 1,
+    minHeight: 0,
+    justifyContent: "flex-end",
+  },
+  panel: {
+    backgroundColor: "rgba(16,18,20,0.92)",
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    borderTopWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+  },
+  panelCrece: {
+    flex: 1,
+    minHeight: 0,
+    overflow: "hidden",
+  },
+  panelCorto: {
+    flexShrink: 1,
+    maxHeight: "100%",
+  },
+  vacio: {
+    paddingHorizontal: composicion.margen,
+    paddingTop: 20,
+    paddingBottom: 18,
+    gap: 16,
+  },
+  vacioFila: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 14,
   },
-  centro: {
-    flexGrow: 1,
-    justifyContent: "center",
-  },
-  vidrio: {
-    borderRadius: 24,
-    paddingHorizontal: 22,
-    paddingVertical: 26,
-    gap: 14,
-    backgroundColor: "rgba(18,22,26,0.62)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.28)",
+  vacioTextos: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
   },
   brillo: {
-    alignSelf: "center",
-    width: 92,
-    height: 92,
-    borderRadius: 46,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(242,179,93,0.16)",
   },
   brilloNucleo: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(242,179,93,0.28)",
     shadowColor: AMBAR,
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.85,
-    shadowRadius: 16,
-    elevation: 8,
+    shadowOpacity: 0.8,
+    shadowRadius: 12,
+    elevation: 6,
   },
   vacioTitulo: {
     color: "#FFFFFF",
-    fontSize: 24,
-    fontWeight: "700",
-    letterSpacing: -0.4,
-    textAlign: "center",
   },
   vacioTexto: {
     color: "rgba(255,255,255,0.86)",
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: "center",
+    fontSize: 14,
+    lineHeight: 20,
   },
   boton: {
     minHeight: 52,
@@ -408,26 +581,36 @@ const estilos = StyleSheet.create({
     backgroundColor: AMBAR,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 16,
   },
   botonTexto: {
     color: TINTA_BOTON,
-    fontSize: 16,
-    fontWeight: "700",
   },
   botonPresionado: {
     opacity: 0.88,
+  },
+  filtroVacioCaja: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    paddingVertical: 28,
   },
   filtroVacio: {
     color: "#FFFFFF",
     fontSize: 16,
     lineHeight: 22,
-    fontWeight: "600",
     textAlign: "center",
+  },
+  lista: {
+    paddingHorizontal: composicion.margen,
+    paddingTop: 16,
+    paddingBottom: 92,
+    gap: 14,
   },
   tarjeta: {
     borderRadius: 24,
     overflow: "hidden",
-    backgroundColor: "rgba(18,22,26,0.62)",
+    backgroundColor: "rgba(255,255,255,0.08)",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.28)",
   },
@@ -460,9 +643,6 @@ const estilos = StyleSheet.create({
   },
   tarjetaTitulo: {
     color: "#FFFFFF",
-    fontSize: 20,
-    fontWeight: "700",
-    letterSpacing: -0.3,
   },
   direccion: {
     color: "rgba(255,255,255,0.78)",
@@ -479,7 +659,7 @@ const estilos = StyleSheet.create({
   estadoTexto: {
     color: "#FFFFFF",
     fontSize: 12,
-    fontWeight: "700",
+    lineHeight: 16,
   },
   barra: {
     height: 6,
@@ -495,11 +675,12 @@ const estilos = StyleSheet.create({
   cuotas: {
     color: "rgba(255,255,255,0.78)",
     fontSize: 13,
-    fontWeight: "600",
+    lineHeight: 18,
   },
   flotante: {
     position: "absolute",
-    right: 20,
+    right: 16,
+    bottom: 16,
     width: 58,
     height: 58,
     borderRadius: 29,

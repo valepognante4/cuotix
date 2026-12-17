@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import * as Haptics from "expo-haptics";
-import { colores, radio } from "../theme/tema";
+import { colores, radio, tipo } from "../theme/tema";
 
 type Props = {
   onTecla: (digito: string) => void;
@@ -85,7 +85,9 @@ function Tecla({
       onPress={onPress}
       style={({ pressed }) => [estilos.tecla, pressed && estilos.teclaPresionada]}
     >
-      <Text style={estilos.teclaTexto}>{etiqueta}</Text>
+      <Text style={[tipo.numero, estilos.teclaTexto]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+        {etiqueta}
+      </Text>
     </Pressable>
   );
 }
@@ -124,7 +126,8 @@ const estilos = StyleSheet.create({
   teclaTexto: {
     color: colores.bloqueoTexto,
     fontSize: 26,
-    fontWeight: "600",
+    lineHeight: 32,
+    textAlign: "center",
   },
   hueco: {
     flex: 1,
