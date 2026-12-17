@@ -231,7 +231,12 @@ export function Navegacion() {
         <Stack.Screen
           name="ImpuestoForm"
           component={ImpuestoFormScreen}
-          options={{ title: "Impuesto", presentation: "modal" }}
+          options={{
+            headerShown: false,
+            presentation: "modal",
+            statusBarStyle: "light",
+            statusBarTranslucent: true,
+          }}
         />
         <Stack.Screen
           name="PagoForm"
