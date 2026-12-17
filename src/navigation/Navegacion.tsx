@@ -217,7 +217,12 @@ export function Navegacion() {
         <Stack.Screen
           name="PropiedadForm"
           component={PropiedadFormScreen}
-          options={{ headerShown: false, presentation: "modal" }}
+          options={{
+            headerShown: false,
+            presentation: "modal",
+            statusBarStyle: "light",
+            statusBarTranslucent: true,
+          }}
         />
         <Stack.Screen
           name="ImpuestoForm"

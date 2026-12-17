@@ -14,9 +14,14 @@ import {
 } from "react-native";
 import { dateAISO, hoyISO, isoADate } from "../domain/fechas";
 import { enmascararFecha, fechaCortaAISO, fechaISOaCorta } from "../domain/format";
-import { espacio, formulario, radio, tipo } from "../theme/tema";
+import { espacio, radio, tipo } from "../theme/tema";
 
 type Icono = keyof typeof Ionicons.glyphMap;
+
+const AMBAR = "#F2B35D";
+const TINTA = "#2B211C";
+const BLANCO = "#FFFFFF";
+const GRIS = "#C8CDD2";
 
 export function TarjetaFicha({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
@@ -48,19 +53,24 @@ export function CampoFicha({
   teclado?: KeyboardTypeOptions;
   multilinea?: boolean;
 }) {
+  const [activo, setActivo] = useState(false);
   return (
     <View style={estilos.campo}>
       <Text style={[tipo.semi, estilos.etiqueta]}>{etiqueta}</Text>
-      <View style={[estilos.caja, error ? estilos.cajaError : null, multilinea && estilos.cajaAlta]}>
-        <Ionicons name={icono} size={20} color={formulario.textoSuave} style={estilos.icono} />
+      <View style={[estilos.caja, error ? estilos.cajaError : null, activo && estilos.cajaActiva, multilinea && estilos.cajaAlta]}>
+        <Ionicons name={icono} size={20} color={activo ? AMBAR : GRIS} style={estilos.icono} />
         <TextInput
           value={valor}
           onChangeText={onChange}
           placeholder={placeholder}
-          placeholderTextColor={formulario.placeholder}
+          placeholderTextColor={GRIS}
           keyboardType={teclado}
           multiline={multilinea}
           autoCorrect={false}
+          cursorColor={AMBAR}
+          selectionColor={AMBAR}
+          onFocus={() => setActivo(true)}
+          onBlur={() => setActivo(false)}
           style={[tipo.texto, estilos.input, multilinea && estilos.inputAlto]}
         />
       </View>
@@ -84,8 +94,10 @@ export function CampoFechaFicha({
   ayuda?: string;
 }) {
   const [abierto, setAbierto] = useState(false);
+  const [activo, setActivo] = useState(false);
   const iso = fechaCortaAISO(valor);
   const fecha = iso ? isoADate(iso) : new Date();
+  const iluminado = activo || abierto;
 
   return (
     <View style={estilos.campo}>
@@ -95,15 +107,19 @@ export function CampoFechaFicha({
           <Text style={[tipo.negrita, estilos.link]}>Hoy</Text>
         </Pressable>
       </View>
-      <View style={[estilos.caja, error ? estilos.cajaError : null]}>
-        <Ionicons name="calendar-outline" size={20} color={formulario.textoSuave} style={estilos.icono} />
+      <View style={[estilos.caja, error ? estilos.cajaError : null, iluminado && estilos.cajaActiva]}>
+        <Ionicons name="calendar-outline" size={20} color={iluminado ? AMBAR : GRIS} style={estilos.icono} />
         <TextInput
           value={valor}
           onChangeText={(texto) => onChange(enmascararFecha(texto))}
           placeholder="DD/MM/AAAA"
-          placeholderTextColor={formulario.placeholder}
+          placeholderTextColor={GRIS}
           keyboardType="number-pad"
           maxLength={10}
+          cursorColor={AMBAR}
+          selectionColor={AMBAR}
+          onFocus={() => setActivo(true)}
+          onBlur={() => setActivo(false)}
           style={[tipo.texto, estilos.input]}
         />
         <Pressable onPress={() => setAbierto(true)} hitSlop={8} accessibilityLabel="Abrir calendario">
@@ -116,6 +132,7 @@ export function CampoFechaFicha({
         <DateTimePicker
           value={fecha}
           mode="date"
+          themeVariant="dark"
           display={Platform.OS === "ios" ? "spinner" : "default"}
           onChange={(evento, elegida) => {
             if (evento.type === "dismissed" || !elegida) {
@@ -190,8 +207,8 @@ export function InterruptorFicha({
       <Switch
         value={valor}
         onValueChange={onChange}
-        trackColor={{ false: formulario.borde, true: formulario.verde }}
-        thumbColor={formulario.blanco}
+        trackColor={{ false: "rgba(255,255,255,0.28)", true: AMBAR }}
+        thumbColor={valor ? TINTA : BLANCO}
       />
     </View>
   );
@@ -199,11 +216,13 @@ export function InterruptorFicha({
 
 export function FotoFicha({
   uri,
+  detalle,
   onCamara,
   onGaleria,
   onQuitar,
 }: {
   uri: string | null;
+  detalle?: ReactNode;
   onCamara: () => void;
   onGaleria: () => void;
   onQuitar: () => void;
@@ -214,17 +233,20 @@ export function FotoFicha({
         <Image source={{ uri }} style={estilos.preview} accessibilityLabel="Foto de la propiedad" />
       ) : (
         <View style={estilos.vacioFoto}>
-          <Ionicons name="image-outline" size={28} color={formulario.textoSuave} />
+          <View style={estilos.casaBrillo}>
+            <Ionicons name="home" size={34} color={AMBAR} />
+          </View>
           <Text style={[tipo.texto, estilos.ayudaCentro]}>Opcional. Podés sacarla ahora o elegirla de la galería.</Text>
         </View>
       )}
+      {detalle}
       <View style={estilos.accionesFoto}>
         <Pressable style={estilos.accionFoto} onPress={onCamara} accessibilityRole="button">
-          <Ionicons name="camera-outline" size={18} color={formulario.verde} />
+          <Ionicons name="camera-outline" size={18} color={TINTA} />
           <Text style={[tipo.boton, estilos.accionFotoTexto]}>Cámara</Text>
         </Pressable>
         <Pressable style={estilos.accionFoto} onPress={onGaleria} accessibilityRole="button">
-          <Ionicons name="images-outline" size={18} color={formulario.verde} />
+          <Ionicons name="images-outline" size={18} color={TINTA} />
           <Text style={[tipo.boton, estilos.accionFotoTexto]}>Galería</Text>
         </Pressable>
       </View>
@@ -239,15 +261,15 @@ export function FotoFicha({
 
 const estilos = StyleSheet.create({
   tarjeta: {
-    backgroundColor: formulario.tarjeta,
-    borderRadius: radio.lg,
+    backgroundColor: "rgba(16,18,20,0.62)",
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: formulario.borde,
+    borderColor: "rgba(255,255,255,0.28)",
     padding: espacio.lg,
     gap: espacio.lg,
   },
   tituloTarjeta: {
-    color: formulario.texto,
+    color: BLANCO,
   },
   campo: {
     gap: espacio.sm,
@@ -255,7 +277,7 @@ const estilos = StyleSheet.create({
   etiqueta: {
     fontSize: 14,
     lineHeight: 18,
-    color: formulario.texto,
+    color: "rgba(255,255,255,0.88)",
   },
   filaEtiqueta: {
     flexDirection: "row",
@@ -266,19 +288,22 @@ const estilos = StyleSheet.create({
     minHeight: 52,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: formulario.borde,
-    backgroundColor: formulario.blanco,
+    borderColor: "rgba(255,255,255,0.22)",
+    backgroundColor: "rgba(255,255,255,0.1)",
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,
     gap: 10,
+  },
+  cajaActiva: {
+    borderColor: AMBAR,
   },
   cajaAlta: {
     alignItems: "flex-start",
     paddingVertical: 12,
   },
   cajaError: {
-    borderColor: "#9C2B22",
+    borderColor: "#E7A39A",
   },
   icono: {
     marginTop: 1,
@@ -286,7 +311,7 @@ const estilos = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: 16,
-    color: formulario.texto,
+    color: BLANCO,
     paddingVertical: 12,
   },
   inputAlto: {
@@ -294,22 +319,22 @@ const estilos = StyleSheet.create({
     textAlignVertical: "top",
   },
   error: {
-    color: "#9C2B22",
+    color: "#F3C2BA",
     fontSize: 13,
   },
   ayuda: {
-    color: formulario.textoSuave,
+    color: "rgba(255,255,255,0.72)",
     fontSize: 13,
     lineHeight: 18,
   },
   ayudaCentro: {
-    color: formulario.textoSuave,
+    color: "rgba(255,255,255,0.72)",
     fontSize: 13,
     lineHeight: 18,
     textAlign: "center",
   },
   link: {
-    color: formulario.verde,
+    color: AMBAR,
     fontSize: 14,
     lineHeight: 18,
   },
@@ -321,22 +346,22 @@ const estilos = StyleSheet.create({
   chip: {
     borderRadius: radio.pill,
     borderWidth: 1,
-    borderColor: formulario.borde,
-    backgroundColor: formulario.blanco,
+    borderColor: "rgba(255,255,255,0.28)",
+    backgroundColor: "rgba(255,255,255,0.1)",
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
   chipActivo: {
-    backgroundColor: formulario.verde,
-    borderColor: formulario.verde,
+    backgroundColor: AMBAR,
+    borderColor: AMBAR,
   },
   chipTexto: {
-    color: formulario.texto,
+    color: BLANCO,
     fontSize: 14,
     lineHeight: 18,
   },
   chipTextoActivo: {
-    color: formulario.blanco,
+    color: TINTA,
   },
   interruptor: {
     flexDirection: "row",
@@ -346,7 +371,7 @@ const estilos = StyleSheet.create({
   interruptorTitulo: {
     fontSize: 16,
     lineHeight: 22,
-    color: formulario.texto,
+    color: BLANCO,
   },
   flex: {
     flex: 1,
@@ -358,19 +383,25 @@ const estilos = StyleSheet.create({
   preview: {
     width: "100%",
     height: 180,
-    borderRadius: 14,
-    backgroundColor: formulario.fondo,
+    borderRadius: 16,
+    backgroundColor: "rgba(0,0,0,0.22)",
   },
   vacioFoto: {
-    height: 140,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: formulario.borde,
+    height: 160,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
     gap: espacio.sm,
-    paddingHorizontal: espacio.xl,
+    paddingHorizontal: espacio.lg,
+    backgroundColor: "rgba(0,0,0,0.22)",
+  },
+  casaBrillo: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(242,179,93,0.18)",
   },
   accionesFoto: {
     flexDirection: "row",
@@ -380,20 +411,18 @@ const estilos = StyleSheet.create({
     flex: 1,
     minHeight: 44,
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: formulario.borde,
-    backgroundColor: formulario.blanco,
+    backgroundColor: AMBAR,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
   },
   accionFotoTexto: {
-    color: formulario.verde,
+    color: TINTA,
     fontSize: 15,
   },
   quitar: {
-    color: formulario.textoSuave,
+    color: "rgba(255,255,255,0.78)",
     textAlign: "center",
     fontSize: 14,
     lineHeight: 18,

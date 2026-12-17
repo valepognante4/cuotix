@@ -1,6 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  AccessibilityInfo,
   Alert,
+  Animated,
+  Easing,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,6 +14,8 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { StatusBar } from "expo-status-bar";
 import * as ImagePicker from "expo-image-picker";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -21,6 +27,7 @@ import {
   ETIQUETA_ESTADO_PROPIEDAD,
   ETIQUETA_INMUEBLE,
   ETIQUETA_OPERACION,
+  formatoMoneda,
   enmascararMonto,
   fechaCortaAISO,
   fechaISOaCorta,
@@ -37,9 +44,8 @@ import {
   InterruptorFicha,
   TarjetaFicha,
 } from "../components/fichaPropiedad";
-import { Vacio } from "../components/piezas";
 import { copiarFoto, borrarFoto, esFotoGuardada, uriDeFoto } from "../storage/fotos";
-import { espacio, formulario, radio, tipo } from "../theme/tema";
+import { espacio, radio, tipo } from "../theme/tema";
 import {
   ESTADOS_PROPIEDAD,
   MONEDAS,
@@ -76,6 +82,56 @@ type Formulario = {
 };
 
 type Errores = Partial<Record<keyof Formulario, string>>;
+
+const living = require("../../assets/interior-living.jpg");
+const AMBAR = "#F2B35D";
+const TINTA = "#2B211C";
+
+function useMovimiento() {
+  const [reducir, setReducir] = useState(false);
+  const [definido, setDefinido] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((valor) => {
+      if (!vigente) return;
+      setReducir(valor);
+      setDefinido(true);
+    });
+    const suscripcion = AccessibilityInfo.addEventListener("reduceMotionChanged", setReducir);
+    return () => {
+      vigente = false;
+      suscripcion.remove();
+    };
+  }, []);
+
+  return { reducir, definido };
+}
+
+function obligatorios(form: Formulario): { listos: number; total: number } {
+  const precio = parseMonto(form.precio);
+  const entrega = parseMonto(form.entrega);
+  const chequeos = [
+    form.titulo.trim().length > 0,
+    form.direccion.trim().length > 0,
+    precio != null && precio > 0,
+    entrega != null && (precio == null || entrega <= precio),
+    fechaCortaAISO(form.fecha) != null,
+  ];
+  if (form.esFinanciado) {
+    chequeos.push(parseEnteroPositivo(form.cantidad, MAXIMO_CUOTAS) != null);
+    const cuota = parseMonto(form.montoCuota);
+    chequeos.push(cuota != null && cuota > 0);
+  }
+  return { listos: chequeos.filter(Boolean).length, total: chequeos.length };
+}
+
+function precioEnVivo(precio: string, moneda: Propiedad["moneda"]): string {
+  const monto = parseMonto(precio);
+  if (monto != null && monto > 0) return formatoMoneda(monto, moneda);
+  const texto = precio.trim();
+  return texto ? `${moneda} ${texto}` : "Sin precio";
+}
 
 function formularioInicial(propiedad?: Propiedad): Formulario {
   if (!propiedad) {
@@ -137,7 +193,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
   const [fotoQuitada, setFotoQuitada] = useState(false);
   const [errores, setErrores] = useState<Errores>({});
   const [guardando, setGuardando] = useState(false);
+  const { reducir, definido } = useMovimiento();
   const editando = Boolean(id);
+  const avance = obligatorios(form);
   const esTerreno = form.tipoInmueble === "terreno";
   const vistaFoto = fotoNuevaUri ?? (fotoQuitada ? null : uriDeFoto(fotoGuardada));
 
@@ -284,29 +342,43 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
 
   if (id && !existente) {
     return (
-      <SafeAreaView style={estilos.base} edges={["top", "bottom", "left", "right"]}>
-        <Encabezado
-          titulo="Editar propiedad"
-          bajada="No encontramos esa ficha."
-          onVolver={() => navigation.goBack()}
-        />
-        <View style={estilos.contenido}>
-          <Vacio titulo="No encontramos esa propiedad" detalle="Volvé al listado e intentá de nuevo." />
-        </View>
-      </SafeAreaView>
+      <View style={estilos.base}>
+        <StatusBar style="light" />
+        <FondoFormulario />
+        <SafeAreaView style={estilos.flex} edges={["top", "bottom", "left", "right"]}>
+          <View style={estilos.contenido}>
+            <Encabezado
+              titulo="Editar propiedad"
+              bajada="No encontramos esa ficha."
+              onVolver={() => navigation.goBack()}
+            />
+            <View style={estilos.perdida}>
+              <Text style={[tipo.cartel, estilos.perdidaTitulo]}>No encontramos esa propiedad</Text>
+              <Text style={[tipo.texto, estilos.perdidaDetalle]}>Volvé al listado e intentá de nuevo.</Text>
+            </View>
+          </View>
+        </SafeAreaView>
+      </View>
     );
   }
 
+  const tituloVivo = form.titulo.trim();
+  const direccionViva = form.direccion.trim();
+
   return (
-    <SafeAreaView style={estilos.base} edges={["top", "left", "right"]}>
+    <View style={estilos.base}>
+      <StatusBar style="light" />
+      <FondoFormulario />
+      <SafeAreaView style={estilos.flex} edges={["top", "left", "right"]}>
       <KeyboardAvoidingView
         style={estilos.flex}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
           style={estilos.flex}
           contentContainerStyle={estilos.contenido}
           keyboardShouldPersistTaps="handled"
+          contentInsetAdjustmentBehavior="never"
           showsVerticalScrollIndicator={false}
         >
           <Encabezado
@@ -314,10 +386,25 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
             bajada={editando ? "Actualizá los datos del inmueble" : "Completá los datos del inmueble"}
             onVolver={() => navigation.goBack()}
           />
+          <BarraObligatorios listos={avance.listos} total={avance.total} />
 
+          <Seccion indice={0} preparado={definido} reducir={reducir}>
           <TarjetaFicha titulo="Foto">
             <FotoFicha
               uri={vistaFoto}
+              detalle={
+                <View style={estilos.vista}>
+                  <Text style={[tipo.cartel, estilos.vistaTitulo, !tituloVivo && estilos.vistaVacia]} numberOfLines={2}>
+                    {tituloVivo || "Sin título"}
+                  </Text>
+                  <Text style={[tipo.texto, estilos.vistaDireccion, !direccionViva && estilos.vistaVacia]} numberOfLines={2}>
+                    {direccionViva || "Sin dirección"}
+                  </Text>
+                  <Text style={[tipo.semi, estilos.vistaMeta]} numberOfLines={2}>
+                    {form.tipoInmueble ? ETIQUETA_INMUEBLE[form.tipoInmueble] : "Sin tipo"} · {precioEnVivo(form.precio, form.moneda)}
+                  </Text>
+                </View>
+              }
               onCamara={() => void elegirFoto("camara")}
               onGaleria={() => void elegirFoto("galeria")}
               onQuitar={() => {
@@ -326,7 +413,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               }}
             />
           </TarjetaFicha>
+          </Seccion>
 
+          <Seccion indice={1} preparado={definido} reducir={reducir}>
           <TarjetaFicha titulo="Datos">
             <CampoFicha
               etiqueta="Título"
@@ -371,7 +460,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               placeholder="Escribano, inmobiliaria, observaciones"
             />
           </TarjetaFicha>
+          </Seccion>
 
+          <Seccion indice={2} preparado={definido} reducir={reducir}>
           <TarjetaFicha titulo="Características">
             <Text style={[tipo.texto, estilos.opcional]}>Todas opcionales.</Text>
             {esTerreno ? null : (
@@ -432,7 +523,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               onChange={(valor) => setCampo("cochera", valor)}
             />
           </TarjetaFicha>
+          </Seccion>
 
+          <Seccion indice={3} preparado={definido} reducir={reducir}>
           <TarjetaFicha titulo="Pago">
             <ChipsFicha
               etiqueta="Moneda"
@@ -509,6 +602,7 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               }
             />
           </TarjetaFicha>
+          </Seccion>
         </ScrollView>
 
         <SafeAreaView edges={["bottom"]} style={estilos.pie}>
@@ -522,16 +616,32 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
           </Pressable>
         </SafeAreaView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function FondoFormulario() {
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Image source={living} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} />
+      <LinearGradient
+        colors={["rgba(8,10,12,0.78)", "rgba(8,10,12,0.7)", "rgba(8,10,12,0.86)"]}
+        locations={[0, 0.35, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
   );
 }
 
 function Encabezado({ titulo, bajada, onVolver }: { titulo: string; bajada: string; onVolver: () => void }) {
   return (
     <View style={estilos.encabezado}>
-      <Pressable onPress={onVolver} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
-        <Ionicons name="chevron-back" size={26} color={formulario.texto} />
-      </Pressable>
+      <View style={estilos.flecha}>
+        <Pressable onPress={onVolver} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
+          <Ionicons name="chevron-back" size={26} color="#FFFFFF" />
+        </Pressable>
+      </View>
       <Text style={[tipo.titulo, estilos.titulo]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
         {titulo}
       </Text>
@@ -540,34 +650,152 @@ function Encabezado({ titulo, bajada, onVolver }: { titulo: string; bajada: stri
   );
 }
 
+function BarraObligatorios({ listos, total }: { listos: number; total: number }) {
+  const avance = total === 0 ? 0 : listos / total;
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={`${listos} de ${total} datos obligatorios`}
+      accessibilityValue={{ min: 0, max: total, now: listos }}
+    >
+      <Text style={[tipo.semi, estilos.barraCuenta]}>
+        {listos} de {total}
+      </Text>
+      <View style={estilos.barraPista}>
+        <View style={[estilos.barraRelleno, { width: `${Math.round(avance * 100)}%` }]} />
+      </View>
+    </View>
+  );
+}
+
+function Seccion({
+  indice,
+  preparado,
+  reducir,
+  children,
+}: {
+  indice: number;
+  preparado: boolean;
+  reducir: boolean;
+  children: ReactNode;
+}) {
+  const opacidad = useRef(new Animated.Value(0)).current;
+  const subida = useRef(new Animated.Value(16)).current;
+  const reducirRef = useRef(reducir);
+  reducirRef.current = reducir;
+
+  useEffect(() => {
+    if (!preparado) return;
+    if (reducirRef.current) {
+      opacidad.setValue(1);
+      subida.setValue(0);
+      return;
+    }
+    const entrada = Animated.parallel([
+      Animated.timing(opacidad, {
+        toValue: 1,
+        duration: 320,
+        delay: indice * 80,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(subida, {
+        toValue: 0,
+        duration: 320,
+        delay: indice * 80,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    entrada.start();
+    return () => entrada.stop();
+  }, [indice, opacidad, preparado, subida]);
+
+  return <Animated.View style={{ opacity: opacidad, transform: [{ translateY: subida }] }}>{children}</Animated.View>;
+}
+
 const estilos = StyleSheet.create({
   base: {
     flex: 1,
-    backgroundColor: formulario.fondo,
+    backgroundColor: "#101214",
   },
   flex: {
     flex: 1,
   },
   contenido: {
     paddingHorizontal: 20,
-    paddingTop: espacio.md,
     paddingBottom: espacio.xl,
     gap: espacio.lg,
   },
-  encabezado: {
-    gap: 4,
+  encabezado: {},
+  flecha: {
+    height: 40,
+    justifyContent: "center",
   },
   titulo: {
-    color: formulario.texto,
+    color: "#FFFFFF",
     width: "100%",
   },
   bajada: {
+    marginTop: 4,
     fontSize: 15,
-    color: formulario.textoSuave,
+    color: "rgba(255,255,255,0.78)",
+    lineHeight: 21,
+  },
+  barraCuenta: {
+    color: "rgba(255,255,255,0.78)",
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 8,
+  },
+  barraPista: {
+    height: 6,
+    borderRadius: 99,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    overflow: "hidden",
+  },
+  barraRelleno: {
+    height: "100%",
+    borderRadius: 99,
+    backgroundColor: AMBAR,
+  },
+  vista: {
+    gap: 4,
+  },
+  vistaTitulo: {
+    color: "#FFFFFF",
+  },
+  vistaDireccion: {
+    color: "rgba(255,255,255,0.86)",
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  vistaMeta: {
+    color: AMBAR,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  vistaVacia: {
+    color: "rgba(255,255,255,0.55)",
+  },
+  perdida: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
+    backgroundColor: "rgba(16,18,20,0.62)",
+    padding: espacio.lg,
+    gap: 8,
+  },
+  perdidaTitulo: {
+    color: "#FFFFFF",
+  },
+  perdidaDetalle: {
+    color: "rgba(255,255,255,0.78)",
+    fontSize: 15,
     lineHeight: 21,
   },
   opcional: {
-    color: formulario.textoSuave,
+    color: "rgba(255,255,255,0.72)",
     fontSize: 13,
     marginTop: -8,
   },
@@ -575,14 +803,12 @@ const estilos = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 12,
-    backgroundColor: formulario.fondo,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: formulario.borde,
+    backgroundColor: "rgba(16,18,20,0.92)",
   },
   guardar: {
     minHeight: 54,
     borderRadius: radio.md,
-    backgroundColor: formulario.verde,
+    backgroundColor: AMBAR,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -590,7 +816,7 @@ const estilos = StyleSheet.create({
     opacity: 0.6,
   },
   guardarTexto: {
-    color: formulario.blanco,
+    color: TINTA,
     fontSize: 17,
     lineHeight: 22,
   },
