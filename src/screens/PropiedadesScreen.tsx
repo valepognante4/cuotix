@@ -36,6 +36,7 @@ export function PropiedadesScreen({ navigation, route }: Props) {
   const cartera = useCartera();
   const insets = useSafeAreaInsets();
   const [filtro, setFiltro] = useState<Filtro>(route.params?.filtro ?? "todas");
+  const [aviso, setAviso] = useState<string | null>(null);
   const [reducir, setReducir] = useState(false);
   const [definido, setDefinido] = useState(false);
   const entradaPanel = useRef(new Animated.Value(0)).current;
@@ -83,7 +84,10 @@ export function PropiedadesScreen({ navigation, route }: Props) {
   useFocusEffect(
     useCallback(() => {
       setFiltro(route.params?.filtro ?? "todas");
-    }, [route.params?.filtro]),
+      if (!route.params?.aviso) return;
+      setAviso(route.params.aviso);
+      navigation.setParams({ aviso: undefined });
+    }, [navigation, route.params?.aviso, route.params?.filtro]),
   );
 
   function aplicarFiltro(siguiente: Filtro) {
@@ -124,6 +128,7 @@ export function PropiedadesScreen({ navigation, route }: Props) {
             Propiedades
           </Text>
           <Text style={[tipo.semi, estilos.cantidad]}>{cantidad}</Text>
+          {aviso ? <Text style={[tipo.semi, estilos.aviso]}>{aviso}</Text> : null}
           <Ventanas filtro={filtro} conteos={conteos} reducir={reducir || !definido} onElegir={aplicarFiltro} />
         </View>
 
@@ -426,6 +431,11 @@ const estilos = StyleSheet.create({
   titulo: {
     color: "#FFFFFF",
     width: "100%",
+  },
+  aviso: {
+    color: AMBAR,
+    fontSize: 15,
+    lineHeight: 20,
   },
   cantidad: {
     marginTop: composicion.antesDelContenido,

@@ -2,7 +2,8 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { ETIQUETA_ESTADO_CUENTA, ETIQUETA_OPERACION, formatoFecha, formatoMoneda, textoPlazo } from "../domain/format";
-import { colores, coloresEstado, espacio, formulario, radio, tipo } from "../theme/tema";
+import { colores, espacio, radio, tipo } from "../theme/tema";
+import type { EstadoCuenta } from "../types/models";
 import { uriDeFoto } from "../storage/fotos";
 import type { Obligacion } from "../domain/estadoCuenta";
 import type { ResumenPropiedad } from "../domain/estadoCuenta";
@@ -18,7 +19,7 @@ export function TarjetaPropiedadInicio({
   onPress: () => void;
 }) {
   const uri = uriDeFoto(propiedad.foto);
-  const tono = resumen ? coloresEstado(resumen.estado) : null;
+  const tono = resumen ? tonoInicio(resumen.estado) : null;
   const etiqueta = resumen
     ? resumen.estado === "atrasado"
       ? "Atrasada"
@@ -38,14 +39,9 @@ export function TarjetaPropiedadInicio({
         {uri ? (
           <Image source={{ uri }} style={estilos.fichaFoto} resizeMode="cover" />
         ) : (
-          <LinearGradient
-            colors={[formulario.verdeProfundo, formulario.verde]}
-            start={{ x: 0.5, y: 0 }}
-            end={{ x: 0.5, y: 1 }}
-            style={estilos.fichaSinFoto}
-          >
-            <Ionicons name="home" size={40} color="rgba(255,255,255,0.92)" />
-          </LinearGradient>
+          <View style={estilos.fichaSinFoto}>
+            <Ionicons name="home" size={40} color="#F2B35D" />
+          </View>
         )}
         <LinearGradient
           colors={["rgba(43,33,28,0)", "rgba(43,33,28,0.9)"]}
@@ -113,6 +109,12 @@ export function FilaObligacion({
   );
 }
 
+function tonoInicio(estado: EstadoCuenta): { fondo: string; texto: string } {
+  if (estado === "atrasado") return { fondo: "rgba(229,115,106,0.28)", texto: "#F6D2CD" };
+  if (estado === "por_vencer") return { fondo: "rgba(242,179,93,0.28)", texto: "#F2B35D" };
+  return { fondo: "rgba(255,255,255,0.16)", texto: "#FFFFFF" };
+}
+
 const estilos = StyleSheet.create({
   fila: {
     backgroundColor: colores.superficie,
@@ -168,7 +170,7 @@ const estilos = StyleSheet.create({
   ficha: {
     borderRadius: 22,
     overflow: "hidden",
-    backgroundColor: formulario.verdeProfundo,
+    backgroundColor: "rgba(16,18,20,0.72)",
     shadowColor: "#2B211C",
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.12,
@@ -193,7 +195,8 @@ const estilos = StyleSheet.create({
     top: 0,
     bottom: 0,
     alignItems: "center",
-    paddingTop: 28,
+    justifyContent: "center",
+    backgroundColor: "rgba(16,18,20,0.72)",
   },
   fichaVelo: {
     paddingHorizontal: 14,
@@ -228,7 +231,7 @@ const estilos = StyleSheet.create({
   barraRelleno: {
     height: "100%",
     borderRadius: 99,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#F2B35D",
   },
   badgeInicio: {
     flexShrink: 0,

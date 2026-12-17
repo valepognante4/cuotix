@@ -100,18 +100,19 @@ export function DatosProvider({ children }: { children: ReactNode }) {
     [mutar],
   );
 
-  const eliminarPropiedad = useCallback(
-    async (id: string) => {
-      const foto = datosRef.current.propiedades.find((item) => item.id === id)?.foto;
-      await mutar((prev) => ({
-        propiedades: prev.propiedades.filter((item) => item.id !== id),
-        impuestos: prev.impuestos.filter((item) => item.propiedadId !== id),
-        pagos: prev.pagos.filter((item) => item.propiedadId !== id),
-      }));
-      borrarFoto(foto);
-    },
-    [mutar],
-  );
+  const eliminarPropiedad = useCallback(async (id: string) => {
+    const prev = datosRef.current;
+    const foto = prev.propiedades.find((item) => item.id === id)?.foto;
+    const siguiente: BaseDatos = {
+      propiedades: prev.propiedades.filter((item) => item.id !== id),
+      impuestos: prev.impuestos.filter((item) => item.propiedadId !== id),
+      pagos: prev.pagos.filter((item) => item.propiedadId !== id),
+    };
+    await guardarDatos(siguiente);
+    datosRef.current = siguiente;
+    setDatos(siguiente);
+    borrarFoto(foto);
+  }, []);
 
   const agregarImpuesto = useCallback(
     async (entrada: Omit<Impuesto, "id" | "pagado">) => {

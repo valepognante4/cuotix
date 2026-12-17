@@ -44,6 +44,7 @@ import {
   InterruptorFicha,
   TarjetaFicha,
 } from "../components/fichaPropiedad";
+import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
 import { copiarFoto, borrarFoto, esFotoGuardada, uriDeFoto } from "../storage/fotos";
 import { espacio, radio, tipo } from "../theme/tema";
 import {
@@ -182,7 +183,7 @@ function formularioInicial(propiedad?: Propiedad): Formulario {
 }
 
 export function PropiedadFormScreen({ navigation, route }: Props) {
-  const { datos, agregarPropiedad, actualizarPropiedad } = useDatos();
+  const { datos, agregarPropiedad, actualizarPropiedad, eliminarPropiedad } = useDatos();
   const id = route.params?.id;
   const existente = id ? datos.propiedades.find((item) => item.id === id) : undefined;
   const [form, setForm] = useState<Formulario>(() => formularioInicial(existente));
@@ -193,6 +194,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
   const [fotoQuitada, setFotoQuitada] = useState(false);
   const [errores, setErrores] = useState<Errores>({});
   const [guardando, setGuardando] = useState(false);
+  const [confirmarBorrado, setConfirmarBorrado] = useState(false);
+  const [borrando, setBorrando] = useState(false);
+  const [falloBorrado, setFalloBorrado] = useState(false);
   const { reducir, definido } = useMovimiento();
   const editando = Boolean(id);
   const avance = obligatorios(form);
@@ -603,6 +607,14 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
             />
           </TarjetaFicha>
           </Seccion>
+          {existente ? (
+            <ZonaCuidado
+              onPress={() => {
+                setFalloBorrado(false);
+                setConfirmarBorrado(true);
+              }}
+            />
+          ) : null}
         </ScrollView>
 
         <SafeAreaView edges={["bottom"]} style={estilos.pie}>
@@ -617,6 +629,32 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
         </SafeAreaView>
       </KeyboardAvoidingView>
       </SafeAreaView>
+      {existente ? (
+        <DialogoEliminar
+          visible={confirmarBorrado}
+          titulo={existente.titulo}
+          ocupado={borrando}
+          fallo={falloBorrado}
+          onCancelar={() => {
+            if (!borrando) setConfirmarBorrado(false);
+          }}
+          onConfirmar={() => {
+            setBorrando(true);
+            setFalloBorrado(false);
+            void eliminarPropiedad(existente.id)
+              .then(() =>
+                navigation.navigate("Principal", {
+                  screen: "Propiedades",
+                  params: { screen: "Lista", params: { aviso: "Propiedad eliminada" } },
+                }),
+              )
+              .catch(() => {
+                setFalloBorrado(true);
+                setBorrando(false);
+              });
+          }}
+        />
+      ) : null}
     </View>
   );
 }

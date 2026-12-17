@@ -2,7 +2,7 @@ import type { NavigatorScreenParams } from "@react-navigation/native";
 import type { EstadoCuenta, TipoPago } from "../types/models";
 
 export type PropiedadesStackParamList = {
-  Lista: { filtro?: EstadoCuenta } | undefined;
+  Lista: { filtro?: EstadoCuenta; aviso?: string } | undefined;
 };
 
 export type VencimientosStackParamList = {

@@ -213,7 +213,11 @@ export function Navegacion() {
           component={Principal}
           options={{ headerShown: false, statusBarTranslucent: true }}
         />
-        <Stack.Screen name="PropiedadDetalle" component={PropiedadDetalleScreen} options={{ title: "Propiedad", ...opcionesSobreFoto() }} />
+        <Stack.Screen
+          name="PropiedadDetalle"
+          component={PropiedadDetalleScreen}
+          options={{ headerShown: false, statusBarStyle: "light", statusBarTranslucent: true }}
+        />
         <Stack.Screen
           name="PropiedadForm"
           component={PropiedadFormScreen}

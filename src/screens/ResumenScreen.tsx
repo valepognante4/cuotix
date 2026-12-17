@@ -1,5 +1,15 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
@@ -10,27 +20,62 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useAuth } from "../context/AuthContext";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
-import { formatoFecha, formatoMoneda, textoPlazo, tituloMes } from "../domain/format";
+import { formatoFecha, formatoMoneda, tituloMes } from "../domain/format";
 import { ordenarPropiedades, proximosVencimientos, resumenDelMes } from "../domain/estadoCuenta";
-import { TarjetaPropiedadInicio } from "../components/listas";
+import type { ResumenPropiedad } from "../domain/estadoCuenta";
 import { Aviso } from "../components/piezas";
-import { coloresEstado, composicion, espacio, formulario, tipo } from "../theme/tema";
+import { uriDeFoto } from "../storage/fotos";
+import { composicion, tipo } from "../theme/tema";
 import { ALTO_MENU, useRecorrido } from "../ui/recorrido";
-import type { EstadoCuenta, Moneda } from "../types/models";
+import type { EstadoCuenta, Moneda, Propiedad } from "../types/models";
 import type { RootStackParamList, TabParamList } from "../navigation/types";
-
-const ALTO_CON_PROPIEDADES = 220;
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, "Inicio">,
   NativeStackScreenProps<RootStackParamList>
 >;
 
+const AMBAR = "#F2B35D";
+const ROJO = "#E5736A";
+const TINTA = "#2B211C";
+const TICKS = 28;
+const VENTANA_DIAS = 30;
+
 function saludo(ahora = new Date()): string {
   const hora = ahora.getHours();
   if (hora >= 6 && hora < 12) return "Buenos días";
   if (hora >= 12 && hora < 20) return "Buenas tardes";
   return "Buenas noches";
+}
+
+function useMovimiento() {
+  const [reducir, setReducir] = useState(false);
+  const [definido, setDefinido] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((valor) => {
+        if (!vigente) return;
+        setReducir(valor);
+        setDefinido(true);
+      })
+      .catch(() => {
+        if (vigente) setDefinido(true);
+      });
+    const suscripcion = AccessibilityInfo.addEventListener("reduceMotionChanged", setReducir);
+    return () => {
+      vigente = false;
+      suscripcion.remove();
+    };
+  }, []);
+
+  return { reducir, definido };
+}
+
+function avanceDias(dias: number): number {
+  if (dias <= 0) return 1;
+  return Math.max(0, Math.min(1, 1 - dias / VENTANA_DIAS));
 }
 
 export function ResumenScreen({ navigation }: Props) {
@@ -42,10 +87,19 @@ export function ResumenScreen({ navigation }: Props) {
   const { datos, errorCarga } = useDatos();
   const cartera = useCartera();
   const { general } = cartera;
+  const { reducir, definido } = useMovimiento();
   const ordenadas = ordenarPropiedades(datos.propiedades, cartera.porId);
   const mes = resumenDelMes(datos, cartera.hoy);
   const proximo = proximosVencimientos(datos, cartera.hoy)[0];
   const hayPropiedades = datos.propiedades.length > 0;
+  const preparado = definido && recorrido.asentado;
+  const [monedaMes, setMonedaMes] = useState<Moneda>(mes[0]?.moneda ?? "ARS");
+  const movimiento = mes.find((item) => item.moneda === monedaMes) ?? mes[0];
+
+  useEffect(() => {
+    if (mes.length === 0) return;
+    if (!mes.some((item) => item.moneda === monedaMes)) setMonedaMes(mes[0].moneda);
+  }, [mes, monedaMes]);
 
   function agregar() {
     navigation.navigate("PropiedadForm", {});
@@ -55,124 +109,179 @@ export function ResumenScreen({ navigation }: Props) {
     recorrido.pedir(1, () => navigation.navigate("Propiedades", { screen: "Lista", params: { filtro } }));
   }
 
-  const barra = <BarraInicio paddingSuperior={insets.top + composicion.tituloBajoArea} onBloquear={auth.bloquear} />;
+  const barra = (
+    <BarraInicio paddingSuperior={insets.top + composicion.tituloBajoArea} onBloquear={auth.bloquear} />
+  );
 
   return (
     <View style={estilos.base}>
       {enfocado ? <StatusBar style="light" /> : null}
       <LinearGradient
         pointerEvents="none"
-        colors={["rgba(8,16,12,0.72)", "rgba(8,16,12,0.28)", "rgba(8,16,12,0)"]}
-        locations={[0, 0.42, 1]}
-        style={estilos.scrim}
+        colors={["rgba(8,10,12,0.78)", "rgba(8,10,12,0.22)", "rgba(8,10,12,0.2)", "rgba(8,10,12,0.88)"]}
+        locations={[0, 0.22, 0.58, 1]}
+        style={StyleSheet.absoluteFill}
       />
 
       {hayPropiedades ? (
-      <ScrollView
-        contentInsetAdjustmentBehavior="never"
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: aireMenu + 88 }}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={estilos.fotoRecorte}>{barra}</View>
-          <View style={estilos.hoja}>
+        <ScrollView
+          contentInsetAdjustmentBehavior="never"
+          contentContainerStyle={{ paddingBottom: aireMenu + 98 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <Seccion indice={0} preparado={preparado} reducir={reducir}>
+            {barra}
+          </Seccion>
+          <View style={estilos.cuerpo}>
             {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
-            <View style={estilos.cuerpo}>
-              <CartelEntrada visible={recorrido.asentado}>
-                <View style={estilos.tarjeta}>
-                  <Text style={[tipo.cartel, estilos.cartelTitulo]}>
-                    {datos.propiedades.length === 1
-                      ? "Tenés 1 propiedad cargada"
-                      : `Tenés ${datos.propiedades.length} propiedades cargadas`}
-                  </Text>
-                  {proximo ? (
-                    <Text style={[tipo.texto, estilos.ayuda]}>
-                      Próximo vencimiento: {proximo.titulo} · {formatoFecha(proximo.fechaVencimiento)} ·{" "}
-                      {formatoMoneda(proximo.monto, proximo.moneda)}
-                    </Text>
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() =>
-                      recorrido.pedir(1, () =>
-                        navigation.navigate("Propiedades", { screen: "Lista", params: { filtro: undefined } }),
-                      )
-                    }
-                    style={({ pressed }) => [estilos.boton, pressed && estilos.presionada]}
-                  >
-                    <Text style={[tipo.boton, estilos.botonTexto]}>Ver propiedades</Text>
-                  </Pressable>
-                </View>
-              </CartelEntrada>
+
+            <Seccion indice={1} preparado={preparado} reducir={reducir}>
+              <View style={estilos.tarjeta}>
+                <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Próximo vencimiento</Text>
+                {proximo ? (
+                  <View style={estilos.proximoFila}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => navigation.navigate("PropiedadDetalle", { id: proximo.propiedadId })}
+                      style={estilos.proximoDatos}
+                    >
+                      <Text style={[tipo.semi, estilos.proximoPropiedad]} numberOfLines={2}>
+                        {proximo.titulo}
+                      </Text>
+                      <Text style={[tipo.numero, estilos.proximoMonto]}>
+                        {formatoMoneda(proximo.monto, proximo.moneda)}
+                      </Text>
+                      <Text style={[tipo.texto, estilos.ayuda]}>{formatoFecha(proximo.fechaVencimiento)}</Text>
+                    </Pressable>
+                    <Aro
+                      progreso={avanceDias(proximo.diasHastaVencimiento)}
+                      color={proximo.diasHastaVencimiento < 0 ? ROJO : AMBAR}
+                      etiqueta={
+                        proximo.diasHastaVencimiento === 0
+                          ? "Hoy"
+                          : String(Math.abs(proximo.diasHastaVencimiento))
+                      }
+                      detalle={proximo.diasHastaVencimiento === 0 ? undefined : "días"}
+                      reducir={reducir}
+                      preparado={preparado}
+                    />
+                  </View>
+                ) : (
+                  <Text style={[tipo.texto, estilos.ayuda]}>No hay vencimientos pendientes.</Text>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    recorrido.pedir(1, () =>
+                      navigation.navigate("Propiedades", { screen: "Lista", params: { filtro: undefined } }),
+                    )
+                  }
+                  style={({ pressed }) => [estilos.boton, pressed && estilos.presionada]}
+                >
+                  <Text style={[tipo.boton, estilos.botonTexto]}>Ver propiedades</Text>
+                </Pressable>
+              </View>
+            </Seccion>
+
+            <Seccion indice={2} preparado={preparado} reducir={reducir}>
               <View style={estilos.contadores}>
                 <Contador
                   etiqueta="Al día"
                   valor={general.alDia}
-                  estado="al_dia"
-                  activo={general.estado === "al_dia"}
+                  encendido={general.alDia > 0}
+                  reducir={reducir}
+                  preparado={preparado}
                   onPress={() => irAPropiedades("al_dia")}
                 />
                 <Contador
                   etiqueta="Por vencer"
                   valor={general.propiedadesPorVencer}
-                  estado="por_vencer"
-                  activo={general.estado === "por_vencer"}
+                  encendido={general.propiedadesPorVencer > 0}
+                  reducir={reducir}
+                  preparado={preparado}
                   onPress={() => irAPropiedades("por_vencer")}
                 />
                 <Contador
                   etiqueta="Atrasadas"
                   valor={general.atrasadas}
-                  estado="atrasado"
-                  activo={general.estado === "atrasado"}
+                  encendido={general.atrasadas > 0}
+                  reducir={reducir}
+                  preparado={preparado}
                   onPress={() => irAPropiedades("atrasado")}
                 />
               </View>
+            </Seccion>
 
+            <Seccion indice={3} preparado={preparado} reducir={reducir}>
               <View style={estilos.tarjeta}>
                 <View style={estilos.filaTitulo}>
                   <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Resumen del mes</Text>
                   <Text style={[tipo.negrita, estilos.mes]}>{tituloMes(cartera.hoy)}</Text>
                 </View>
-                {mes.length === 0 ? (
-                  <Text style={[tipo.texto, estilos.ayuda]}>Este mes no hay cuotas pendientes de pagar ni de cobrar.</Text>
+                {mes.length === 0 || !movimiento ? (
+                  <Text style={[tipo.texto, estilos.ayuda]}>
+                    Este mes no hay cuotas pendientes de pagar ni de cobrar.
+                  </Text>
                 ) : (
-                  mes.map((movimiento) => (
-                    <BloqueMoneda
-                      key={movimiento.moneda}
-                      moneda={movimiento.moneda}
-                      aPagar={formatoMoneda(movimiento.aPagar, movimiento.moneda)}
-                      aCobrar={formatoMoneda(movimiento.aCobrar, movimiento.moneda)}
-                    />
-                  ))
+                  <>
+                    {mes.length > 1 ? (
+                      <View style={estilos.selector}>
+                        {mes.map((item) => {
+                          const activo = item.moneda === monedaMes;
+                          return (
+                            <Pressable
+                              key={item.moneda}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: activo }}
+                              onPress={() => setMonedaMes(item.moneda)}
+                              style={[estilos.chip, activo && estilos.chipActivo]}
+                            >
+                              <Text style={[tipo.filtro, estilos.chipTexto, activo && estilos.chipTextoActivo]}>
+                                {item.moneda}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ) : (
+                      <Text style={[tipo.semi, estilos.moneda]}>{movimiento.moneda}</Text>
+                    )}
+                    <View style={estilos.par}>
+                      <View style={estilos.metrica}>
+                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A pagar</Text>
+                        <Text style={[tipo.numero, estilos.metricaValor]}>
+                          {formatoMoneda(movimiento.aPagar, movimiento.moneda)}
+                        </Text>
+                      </View>
+                      <View style={estilos.metrica}>
+                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar</Text>
+                        <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
+                          {formatoMoneda(movimiento.aCobrar, movimiento.moneda)}
+                        </Text>
+                      </View>
+                    </View>
+                  </>
                 )}
               </View>
+            </Seccion>
 
-              {proximo ? (
-                <Pressable
-                  onPress={() => navigation.navigate("PropiedadDetalle", { id: proximo.propiedadId })}
-                  style={estilos.tarjeta}
-                >
-                  <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Próximo vencimiento</Text>
-                  <Text style={[tipo.semi, estilos.proximoPropiedad]}>
-                    {proximo.titulo}
-                  </Text>
-                  <Text style={[tipo.numero, estilos.proximoMonto]}>{formatoMoneda(proximo.monto, proximo.moneda)}</Text>
-                  <Text style={[tipo.texto, estilos.ayuda]}>
-                    {formatoFecha(proximo.fechaVencimiento)} · {textoPlazo(proximo.fechaVencimiento, cartera.hoy)}
-                  </Text>
-                </Pressable>
-              ) : null}
-
-              <View style={estilos.lista}>
+            <Seccion indice={4} preparado={preparado} reducir={reducir}>
+              <Text style={[tipo.cartel, estilos.carruselTitulo]}>Tus propiedades</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={estilos.carrusel}
+              >
                 {ordenadas.map((propiedad) => (
-                  <TarjetaPropiedadInicio
+                  <TarjetaCarrusel
                     key={propiedad.id}
                     propiedad={propiedad}
                     resumen={cartera.porId[propiedad.id]}
                     onPress={() => navigation.navigate("PropiedadDetalle", { id: propiedad.id })}
                   />
                 ))}
-              </View>
-            </View>
+              </ScrollView>
+            </Seccion>
           </View>
         </ScrollView>
       ) : (
@@ -184,21 +293,21 @@ export function ResumenScreen({ navigation }: Props) {
             contentContainerStyle={[estilos.vacioScroll, { paddingBottom: aireMenu + 24 }]}
             showsVerticalScrollIndicator={false}
           >
-            <CartelEntrada visible={recorrido.asentado}>
-            <View style={estilos.vidrio}>
-              {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
-              <Text style={[tipo.cartel, estilos.vacioTitulo]}>Todavía no hay propiedades</Text>
-              <Text style={[tipo.texto, estilos.vacioDetalle]}>
-                Cargá una compra o una venta para seguir cuotas, impuestos y si la cuenta está al día.
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={agregar}
-                style={({ pressed }) => [estilos.boton, estilos.botonAmbar, pressed && estilos.presionada]}
-              >
-                <Text style={[tipo.boton, estilos.botonTextoAmbar]}>Agregar propiedad</Text>
-              </Pressable>
-            </View>
+            <CartelEntrada visible={recorrido.asentado} reducir={reducir} definido={definido}>
+              <View style={estilos.vidrio}>
+                {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
+                <Text style={[tipo.cartel, estilos.vacioTitulo]}>Todavía no hay propiedades</Text>
+                <Text style={[tipo.texto, estilos.vacioDetalle]}>
+                  Cargá una compra o una venta para seguir cuotas, impuestos y si la cuenta está al día.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={agregar}
+                  style={({ pressed }) => [estilos.boton, pressed && estilos.presionada]}
+                >
+                  <Text style={[tipo.boton, estilos.botonTexto]}>Agregar propiedad</Text>
+                </Pressable>
+              </View>
             </CartelEntrada>
           </ScrollView>
         </View>
@@ -211,19 +320,79 @@ export function ResumenScreen({ navigation }: Props) {
           onPress={agregar}
           style={[estilos.flotante, { bottom: aireMenu + 16 }]}
         >
-          <Ionicons name="add" size={30} color={formulario.blanco} />
+          <Ionicons name="add" size={30} color={TINTA} />
         </Pressable>
       ) : null}
     </View>
   );
 }
 
-function CartelEntrada({ visible, children }: { visible: boolean; children: ReactNode }) {
+function Seccion({
+  indice,
+  preparado,
+  reducir,
+  children,
+}: {
+  indice: number;
+  preparado: boolean;
+  reducir: boolean;
+  children: ReactNode;
+}) {
+  const opacidad = useRef(new Animated.Value(0)).current;
+  const subida = useRef(new Animated.Value(16)).current;
+  const reducirRef = useRef(reducir);
+  reducirRef.current = reducir;
+
+  useEffect(() => {
+    if (!preparado) return;
+    if (reducirRef.current) {
+      opacidad.setValue(1);
+      subida.setValue(0);
+      return;
+    }
+    const entrada = Animated.parallel([
+      Animated.timing(opacidad, {
+        toValue: 1,
+        duration: 320,
+        delay: indice * 80,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(subida, {
+        toValue: 0,
+        duration: 320,
+        delay: indice * 80,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    entrada.start();
+    return () => entrada.stop();
+  }, [indice, opacidad, preparado, subida]);
+
+  return <Animated.View style={{ opacity: opacidad, transform: [{ translateY: subida }] }}>{children}</Animated.View>;
+}
+
+function CartelEntrada({
+  visible,
+  reducir,
+  definido,
+  children,
+}: {
+  visible: boolean;
+  reducir: boolean;
+  definido: boolean;
+  children: ReactNode;
+}) {
   const opacidad = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (!visible) {
-      opacidad.setValue(0);
+    if (!visible || !definido) {
+      if (!visible) opacidad.setValue(0);
+      return;
+    }
+    if (reducir) {
+      opacidad.setValue(1);
       return;
     }
     const entrada = Animated.timing(opacidad, {
@@ -234,7 +403,7 @@ function CartelEntrada({ visible, children }: { visible: boolean; children: Reac
     });
     entrada.start();
     return () => entrada.stop();
-  }, [opacidad, visible]);
+  }, [definido, opacidad, reducir, visible]);
 
   return (
     <Animated.View style={{ opacity: opacidad }} pointerEvents={visible ? "auto" : "none"}>
@@ -261,64 +430,184 @@ function BarraInicio({ paddingSuperior, onBloquear }: { paddingSuperior: number;
         accessibilityLabel="Bloquear"
         style={estilos.icono}
       >
-        <Ionicons name="lock-closed-outline" size={22} color={formulario.blanco} />
+        <Ionicons name="lock-closed-outline" size={22} color="#FFFFFF" />
       </Pressable>
     </View>
   );
 }
 
+function useEnteroAnimado(valor: number, preparado: boolean, reducir: boolean) {
+  const [mostrado, setMostrado] = useState(reducir ? valor : 0);
+
+  useEffect(() => {
+    if (!preparado) return;
+    if (reducir) {
+      setMostrado(valor);
+      return;
+    }
+    let cuadro = 0;
+    const inicio = Date.now();
+    const duracion = 640;
+    const tick = () => {
+      const t = Math.min(1, (Date.now() - inicio) / duracion);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setMostrado(Math.round(valor * eased));
+      if (t < 1) cuadro = requestAnimationFrame(tick);
+    };
+    cuadro = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(cuadro);
+  }, [preparado, reducir, valor]);
+
+  return mostrado;
+}
+
 function Contador({
   etiqueta,
   valor,
-  estado,
-  activo,
+  encendido,
+  reducir,
+  preparado,
   onPress,
 }: {
   etiqueta: string;
   valor: number;
-  estado: EstadoCuenta;
-  activo: boolean;
+  encendido: boolean;
+  reducir: boolean;
+  preparado: boolean;
   onPress: () => void;
 }) {
-  const tono = coloresEstado(estado);
+  const mostrado = useEnteroAnimado(valor, preparado, reducir);
   return (
-    <Pressable
-      onPress={onPress}
-      style={[estilos.contador, activo && { backgroundColor: tono.fondo, borderColor: tono.fondo }]}
-    >
-      <Text style={[tipo.numero, estilos.contadorValor, { color: tono.texto }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-        {valor}
+    <Pressable onPress={onPress} style={[estilos.contador, encendido && estilos.contadorActivo]}>
+      <Text
+        style={[tipo.numero, estilos.contadorValor, encendido && estilos.contadorTextoActivo]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.6}
+      >
+        {mostrado}
       </Text>
-      <Text style={[tipo.semi, estilos.contadorEtiqueta]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
+      <Text
+        style={[tipo.semi, estilos.contadorEtiqueta, encendido && estilos.contadorTextoActivo]}
+        numberOfLines={2}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+      >
         {etiqueta}
       </Text>
     </Pressable>
   );
 }
 
-function BloqueMoneda({
-  moneda,
-  aPagar,
-  aCobrar,
+function Aro({
+  progreso,
+  color,
+  etiqueta,
+  detalle,
+  reducir,
+  preparado,
 }: {
-  moneda: Moneda;
-  aPagar: string;
-  aCobrar: string;
+  progreso: number;
+  color: string;
+  etiqueta: string;
+  detalle?: string;
+  reducir: boolean;
+  preparado: boolean;
 }) {
+  const destino = Math.round(Math.max(0, Math.min(1, progreso)) * TICKS);
+  const [visibles, setVisibles] = useState(0);
+
+  useEffect(() => {
+    if (!preparado) return;
+    if (reducir) {
+      setVisibles(destino);
+      return;
+    }
+    let cuadro = 0;
+    const inicio = Date.now();
+    const duracion = 720;
+    const tick = () => {
+      const t = Math.min(1, (Date.now() - inicio) / duracion);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setVisibles(Math.round(destino * eased));
+      if (t < 1) cuadro = requestAnimationFrame(tick);
+    };
+    cuadro = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(cuadro);
+  }, [destino, preparado, reducir]);
+
   return (
-    <View style={estilos.monedaBloque}>
-      <Text style={[tipo.negrita, estilos.moneda]}>{moneda}</Text>
-      <View style={estilos.par}>
-        <View style={estilos.metrica}>
-          <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A pagar</Text>
-          <Text style={[tipo.numero, estilos.metricaValor]}>{aPagar}</Text>
+    <View
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: TICKS, now: visibles }}
+      style={estilos.aro}
+    >
+      {Array.from({ length: TICKS }, (_, indice) => (
+        <View key={indice} style={[estilos.aroRayo, { transform: [{ rotate: `${(indice / TICKS) * 360}deg` }] }]}>
+          <View
+            style={[
+              estilos.aroMarca,
+              { backgroundColor: indice < visibles ? color : "rgba(255,255,255,0.2)" },
+            ]}
+          />
         </View>
-        <View style={[estilos.metrica, estilos.metricaCobrar]}>
-          <Text style={[tipo.semi, estilos.metricaEtiqueta, estilos.cobrar]}>A cobrar</Text>
-          <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>{aCobrar}</Text>
-        </View>
+      ))}
+      <View style={estilos.aroCentro} pointerEvents="none">
+        <Text
+          style={[tipo.numero, estilos.aroNumero, { color }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.5}
+        >
+          {etiqueta}
+        </Text>
+        {detalle ? <Text style={[tipo.semi, estilos.aroDetalle, { color }]}>{detalle}</Text> : null}
       </View>
     </View>
+  );
+}
+
+function TarjetaCarrusel({
+  propiedad,
+  resumen,
+  onPress,
+}: {
+  propiedad: Propiedad;
+  resumen?: ResumenPropiedad;
+  onPress: () => void;
+}) {
+  const uri = uriDeFoto(propiedad.foto);
+  const totales = resumen?.cuotasTotales ?? 0;
+  const pagadas = resumen?.cuotasPagadas ?? 0;
+  const avance = totales > 0 ? Math.min(100, Math.round((pagadas / totales) * 100)) : 0;
+
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [estilos.ficha, pressed && estilos.presionada]}>
+      {uri ? (
+        <Image source={{ uri }} resizeMode="cover" style={estilos.fichaFoto} />
+      ) : (
+        <View style={estilos.fichaSinFoto}>
+          <Ionicons name="home" size={28} color={AMBAR} />
+        </View>
+      )}
+      <View style={estilos.fichaCuerpo}>
+        <Text style={[tipo.semi, estilos.fichaTitulo]} numberOfLines={2}>
+          {propiedad.titulo}
+        </Text>
+        {totales > 0 ? (
+          <>
+            <View style={estilos.fichaPista}>
+              <View style={[estilos.fichaRelleno, { width: `${avance}%` }]} />
+            </View>
+            <Text style={[tipo.texto, estilos.fichaCuotas]}>
+              {pagadas} de {totales}
+            </Text>
+          </>
+        ) : (
+          <Text style={[tipo.texto, estilos.fichaCuotas]}>Sin cuotas</Text>
+        )}
+      </View>
+    </Pressable>
   );
 }
 
@@ -327,31 +616,20 @@ const estilos = StyleSheet.create({
     flex: 1,
     backgroundColor: "transparent",
   },
-  scrim: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 280,
-  },
   flex: { flex: 1 },
-  fotoRecorte: {
-    minHeight: ALTO_CON_PROPIEDADES,
-  },
   barra: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 12,
     paddingHorizontal: 20,
     paddingBottom: 12,
-    zIndex: 2,
   },
   saludoBloque: {
     flex: 1,
     minWidth: 0,
   },
   saludo: {
-    color: formulario.blanco,
+    color: "#FFFFFF",
     width: "100%",
   },
   bajada: {
@@ -367,57 +645,59 @@ const estilos = StyleSheet.create({
     borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.28)",
-  },
-  hoja: {
-    zIndex: 2,
-    marginTop: -20,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    backgroundColor: formulario.fondo,
-    flexGrow: 1,
-    paddingTop: 18,
-    paddingHorizontal: 20,
-    gap: 14,
+    backgroundColor: "rgba(16,18,20,0.62)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
   },
   cuerpo: {
+    paddingHorizontal: 20,
     gap: 14,
   },
   contadores: {
     flexDirection: "row",
-    gap: espacio.sm,
+    gap: 6,
   },
   contador: {
     flex: 1,
-    backgroundColor: formulario.tarjeta,
-    borderRadius: 16,
+    minHeight: 74,
+    backgroundColor: "rgba(16,18,20,0.62)",
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: formulario.borde,
-    paddingVertical: 12,
-    paddingHorizontal: 6,
+    borderColor: "rgba(255,255,255,0.28)",
+    paddingVertical: 10,
+    paddingHorizontal: 4,
     alignItems: "center",
+    justifyContent: "center",
     gap: 2,
   },
+  contadorActivo: {
+    backgroundColor: AMBAR,
+    borderColor: AMBAR,
+  },
   contadorValor: {
-    fontSize: 22,
-    lineHeight: 26,
+    fontSize: 28,
+    lineHeight: 32,
+    color: "#FFFFFF",
     width: "100%",
     textAlign: "center",
+  },
+  contadorTextoActivo: {
+    color: TINTA,
   },
   contadorEtiqueta: {
     fontSize: 11,
     lineHeight: 14,
-    color: formulario.texto,
+    color: "rgba(255,255,255,0.88)",
     textAlign: "center",
     width: "100%",
   },
   tarjeta: {
-    backgroundColor: formulario.tarjeta,
-    borderRadius: 20,
+    backgroundColor: "rgba(16,18,20,0.62)",
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: formulario.borde,
+    borderColor: "rgba(255,255,255,0.28)",
     padding: 16,
-    gap: 10,
+    gap: 12,
   },
   filaTitulo: {
     flexDirection: "row",
@@ -425,32 +705,47 @@ const estilos = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  cartelTitulo: {
-    color: formulario.texto,
-  },
   tituloTarjeta: {
-    color: formulario.texto,
+    color: "#FFFFFF",
     flexShrink: 1,
   },
   mes: {
-    color: formulario.verde,
+    color: AMBAR,
     fontSize: 13,
     lineHeight: 18,
   },
   ayuda: {
-    color: formulario.textoSuave,
+    color: "rgba(255,255,255,0.78)",
     fontSize: 13,
     lineHeight: 18,
   },
-  monedaBloque: {
+  moneda: {
+    color: AMBAR,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  selector: {
+    flexDirection: "row",
     gap: 8,
   },
-  moneda: {
-    alignSelf: "flex-start",
-    color: formulario.verde,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.4,
+  chip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
+    backgroundColor: "rgba(255,255,255,0.1)",
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  chipActivo: {
+    backgroundColor: AMBAR,
+    borderColor: AMBAR,
+  },
+  chipTexto: {
+    color: "#FFFFFF",
+    fontSize: 13,
+  },
+  chipTextoActivo: {
+    color: TINTA,
   },
   par: {
     flexDirection: "row",
@@ -458,40 +753,136 @@ const estilos = StyleSheet.create({
   },
   metrica: {
     flex: 1,
-    backgroundColor: formulario.fondo,
+    backgroundColor: "rgba(255,255,255,0.08)",
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 10,
     gap: 4,
   },
-  metricaCobrar: {
-    backgroundColor: "#E7F3EC",
-  },
   metricaEtiqueta: {
-    color: formulario.texto,
+    color: "rgba(255,255,255,0.78)",
     fontSize: 12,
     lineHeight: 16,
   },
   metricaValor: {
-    color: formulario.texto,
-    fontSize: 14,
-    lineHeight: 18,
+    color: "#FFFFFF",
+    fontSize: 15,
+    lineHeight: 20,
   },
   cobrar: {
-    color: formulario.verde,
+    color: AMBAR,
+  },
+  proximoFila: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  proximoDatos: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
   },
   proximoPropiedad: {
-    color: formulario.texto,
+    color: "#FFFFFF",
     fontSize: 15,
     lineHeight: 20,
   },
   proximoMonto: {
-    color: formulario.texto,
+    color: AMBAR,
     fontSize: 22,
     lineHeight: 28,
   },
-  lista: {
+  aro: {
+    width: 92,
+    height: 92,
+    flexShrink: 0,
+  },
+  aroRayo: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    width: 92,
+    height: 92,
+  },
+  aroMarca: {
+    alignSelf: "center",
+    width: 4,
+    height: 9,
+    borderRadius: 2,
+  },
+  aroCentro: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 10,
+  },
+  aroNumero: {
+    fontSize: 22,
+    lineHeight: 26,
+    textAlign: "center",
+    width: "100%",
+  },
+  aroDetalle: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  carruselTitulo: {
+    color: "#FFFFFF",
+    marginBottom: 10,
+  },
+  carrusel: {
     gap: 12,
+    paddingRight: 4,
+  },
+  ficha: {
+    width: 168,
+    borderRadius: 24,
+    overflow: "hidden",
+    backgroundColor: "rgba(16,18,20,0.62)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
+  },
+  fichaFoto: {
+    width: "100%",
+    height: 110,
+    backgroundColor: "rgba(0,0,0,0.22)",
+  },
+  fichaSinFoto: {
+    height: 110,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.22)",
+  },
+  fichaCuerpo: {
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  fichaTitulo: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    lineHeight: 20,
+    minHeight: 40,
+  },
+  fichaPista: {
+    height: 6,
+    borderRadius: 99,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    overflow: "hidden",
+  },
+  fichaRelleno: {
+    height: "100%",
+    borderRadius: 99,
+    backgroundColor: AMBAR,
+  },
+  fichaCuotas: {
+    color: "rgba(255,255,255,0.78)",
+    fontSize: 12,
+    lineHeight: 16,
   },
   vacioScroll: {
     flexGrow: 1,
@@ -519,18 +910,12 @@ const estilos = StyleSheet.create({
   boton: {
     minHeight: 52,
     borderRadius: 16,
-    backgroundColor: formulario.verde,
+    backgroundColor: AMBAR,
     alignItems: "center",
     justifyContent: "center",
   },
   botonTexto: {
-    color: formulario.blanco,
-  },
-  botonAmbar: {
-    backgroundColor: "#F2B35D",
-  },
-  botonTextoAmbar: {
-    color: "#2B211C",
+    color: TINTA,
   },
   presionada: {
     opacity: 0.82,
@@ -542,10 +927,10 @@ const estilos = StyleSheet.create({
     width: 58,
     height: 58,
     borderRadius: 29,
-    backgroundColor: formulario.verde,
+    backgroundColor: AMBAR,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#1F5C3A",
+    shadowColor: TINTA,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.28,
     shadowRadius: 12,

@@ -1,49 +1,115 @@
-import { useLayoutEffect, useState } from "react";
-import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  Alert,
+  Animated,
+  Easing,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { StatusBar } from "expo-status-bar";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { formatoFecha, formatoMoneda, montoAInput, textoPlazo, ETIQUETA_INMUEBLE, ETIQUETA_OPERACION } from "../domain/format";
+import {
+  formatoFecha,
+  formatoMoneda,
+  montoAInput,
+  textoPlazo,
+  ETIQUETA_ESTADO_CUENTA,
+  ETIQUETA_ESTADO_PROPIEDAD,
+  ETIQUETA_INMUEBLE,
+  ETIQUETA_OPERACION,
+} from "../domain/format";
+import { diasEntre } from "../domain/fechas";
 import type { CuotaProgramada } from "../domain/cuotas";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
-import { PantallaBase } from "../components/PantallaBase";
-import { Boton } from "../components/controles";
-import { Aviso, BadgeEstadoCuenta, BadgeEstadoPropiedad, FilaDato, Tarjeta, Vacio } from "../components/piezas";
+import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
 import { uriDeFoto } from "../storage/fotos";
-import { colores, espacio, radio, tipo, vidrioBorde, vidrioFondo } from "../theme/tema";
-import type { Moneda, Propiedad } from "../types/models";
+import { tipo } from "../theme/tema";
+import type { EstadoCuenta, Moneda, Propiedad } from "../types/models";
 import type { RootStackParamList } from "../navigation/types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PropiedadDetalle">;
 
+const AMBAR = "#F2B35D";
+const TINTA = "#2B211C";
+const living = require("../../assets/interior-living.jpg");
+
+function useReducir() {
+  const [reducir, setReducir] = useState(false);
+  const [definido, setDefinido] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((valor) => {
+        if (!vigente) return;
+        setReducir(valor);
+        setDefinido(true);
+      })
+      .catch(() => {
+        if (vigente) setDefinido(true);
+      });
+    const suscripcion = AccessibilityInfo.addEventListener("reduceMotionChanged", setReducir);
+    return () => {
+      vigente = false;
+      suscripcion.remove();
+    };
+  }, []);
+
+  return { reducir, definido };
+}
+
 export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const { datos, eliminarPropiedad, eliminarPago } = useDatos();
   const cartera = useCartera();
+  const insets = useSafeAreaInsets();
+  const { reducir, definido } = useReducir();
   const propiedad = datos.propiedades.find((item) => item.id === route.params.id);
   const resumen = propiedad ? cartera.porId[propiedad.id] : undefined;
   const [verCuotas, setVerCuotas] = useState(false);
   const [verPagos, setVerPagos] = useState(false);
+  const [confirmar, setConfirmar] = useState(false);
+  const [borrando, setBorrando] = useState(false);
+  const [falloBorrado, setFalloBorrado] = useState(false);
+  const pagadasPrevias = useRef<Set<number> | null>(null);
+  const [recienPagadas, setRecienPagadas] = useState<number[]>([]);
+  const firmaPagadas = resumen?.cuotas
+    .filter((cuota) => cuota.pagada)
+    .map((cuota) => cuota.numero)
+    .join(",") ?? "";
 
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: propiedad?.titulo || "Propiedad",
-      headerRight: () =>
-        propiedad ? (
-          <Pressable
-            onPress={() => navigation.navigate("PropiedadForm", { id: propiedad.id })}
-            hitSlop={8}
-            style={estilos.header}
-          >
-            <Text style={[tipo.boton, estilos.headerTexto]}>Editar</Text>
-          </Pressable>
-        ) : null,
-    });
-  }, [navigation, propiedad]);
+  useEffect(() => {
+    const actuales = new Set(firmaPagadas ? firmaPagadas.split(",").map(Number) : []);
+    const anteriores = pagadasPrevias.current;
+    pagadasPrevias.current = actuales;
+    if (!anteriores) return;
+    const nuevas = [...actuales].filter((numero) => !anteriores.has(numero));
+    setRecienPagadas((prev) => (prev.length === nuevas.length && prev.every((numero, indice) => numero === nuevas[indice]) ? prev : nuevas));
+  }, [firmaPagadas]);
 
   if (!propiedad || !resumen) {
     return (
-      <PantallaBase conCasa>
-        <Vacio vidrio titulo="No encontramos esa propiedad" detalle="Puede haber sido eliminada." />
-      </PantallaBase>
+      <View style={estilos.base}>
+        <StatusBar style="light" />
+        <Fondo foto={null} />
+        <View style={[estilos.flex, { paddingTop: insets.top + 12, paddingHorizontal: 20 }]}>
+          <Pressable onPress={() => navigation.goBack()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
+            <Ionicons name="chevron-back" size={26} color="#FFFFFF" />
+          </Pressable>
+          <View style={estilos.tarjeta}>
+            <Text style={[tipo.cartel, estilos.blanco]}>No encontramos esa propiedad</Text>
+            <Text style={[tipo.texto, estilos.suave]}>Puede haber sido eliminada.</Text>
+          </View>
+        </View>
+      </View>
     );
   }
 
@@ -57,234 +123,333 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const cuotasVisibles = verCuotas ? resumen.cuotas : impagas.slice(0, 6);
   const pagosVisibles = verPagos ? pagos : pagos.slice(0, 6);
   const fotoUri = uriDeFoto(propiedad.foto);
+  const direccion = propiedad.direccion.trim();
+  const avance = resumen.cuotasTotales > 0 ? Math.min(100, Math.round((resumen.cuotasPagadas / resumen.cuotasTotales) * 100)) : 0;
+  const idPropiedad = propiedad.id;
 
-  function confirmarEliminar() {
-    Alert.alert(
-      "Eliminar propiedad",
-      "También se eliminan sus impuestos y pagos. Esta acción no se puede deshacer.",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Eliminar",
-          style: "destructive",
-          onPress: () => {
-            if (!propiedad) return;
-            void eliminarPropiedad(propiedad.id).then(() => navigation.popToTop());
-          },
-        },
-      ],
-    );
+  async function confirmarEliminar() {
+    setBorrando(true);
+    setFalloBorrado(false);
+    try {
+      await eliminarPropiedad(idPropiedad);
+      navigation.navigate("Principal", {
+        screen: "Propiedades",
+        params: { screen: "Lista", params: { aviso: "Propiedad eliminada" } },
+      });
+    } catch {
+      setFalloBorrado(true);
+      setBorrando(false);
+    }
   }
 
   return (
-    <PantallaBase
-      conCasa
-      pie={
-        <View style={estilos.pie}>
-          <View style={estilos.flex}>
-            <Boton
-              titulo="Impuesto"
-              variante="secundario"
-              onPress={() => navigation.navigate("ImpuestoForm", { propiedadId: propiedad.id })}
-            />
-          </View>
-          <View style={estilos.flex}>
-            <Boton
-              titulo="Registrar pago"
-              onPress={() => navigation.navigate("PagoForm", { propiedadId: propiedad.id })}
-            />
-          </View>
+    <View style={estilos.base}>
+      <StatusBar style="light" />
+      <Fondo foto={fotoUri} />
+      <ScrollView
+        contentInsetAdjustmentBehavior="never"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[estilos.contenido, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 108 }]}
+      >
+        <View style={estilos.barra}>
+          <Pressable onPress={() => navigation.goBack()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
+            <Ionicons name="chevron-back" size={26} color="#FFFFFF" />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => navigation.navigate("PropiedadForm", { id: propiedad.id })}
+            style={estilos.editar}
+          >
+            <Text style={[tipo.boton, estilos.editarTexto]}>Editar</Text>
+          </Pressable>
         </View>
-      }
-    >
-      {fotoUri ? <Image source={{ uri: fotoUri }} style={estilos.foto} /> : null}
-      <View style={estilos.caja}>
-      <Text style={tipo.ayuda}>{propiedad.direccion}</Text>
-      <Text style={[tipo.negrita, estilos.operacion]}>
-        {ETIQUETA_OPERACION[propiedad.tipoOperacion]}
-        {propiedad.tipoInmueble ? ` · ${ETIQUETA_INMUEBLE[propiedad.tipoInmueble]}` : ""} · {propiedad.moneda}
-      </Text>
-      <Caracteristicas propiedad={propiedad} />
-      <View style={estilos.estados}>
-        <View style={estilos.flex}>
-          <Text style={tipo.seccion}>Propiedad</Text>
-          <BadgeEstadoPropiedad estado={propiedad.estadoPropiedad} />
-        </View>
-        <View style={estilos.flex}>
-          <Text style={tipo.seccion}>Cuenta</Text>
-          <BadgeEstadoCuenta estado={resumen.estado} />
-        </View>
-      </View>
-      </View>
+        <Text style={[tipo.titulo, estilos.titulo]}>{propiedad.titulo}</Text>
+        <Text style={[tipo.texto, estilos.direccion]}>{direccion || "Sin dirección"}</Text>
 
-      {resumen.planIncompleto ? (
-        <Aviso tono="alerta" texto="Falta el plan de cuotas: cantidad, monto o próximo vencimiento." />
-      ) : null}
-      {Math.abs(resumen.diferenciaPlan) > 1 ? (
-        <Aviso
-          texto={`El plan de cuotas (${formatoMoneda(resumen.totalEsperadoCuotas, propiedad.moneda)}) no coincide con precio menos entrega (${formatoMoneda(resumen.montoFinanciado, propiedad.moneda)}). El saldo usa el plan de cuotas.`}
-        />
-      ) : null}
+        <View style={estilos.tarjeta}>
+          {resumen.cuotasTotales > 0 ? (
+            <View style={estilos.progreso}>
+              <Text style={[tipo.semi, estilos.progresoTexto]}>
+                {resumen.cuotasPagadas} de {resumen.cuotasTotales}
+              </Text>
+              <View style={estilos.pista}>
+                <View style={[estilos.relleno, { width: `${avance}%` }]} />
+              </View>
+            </View>
+          ) : null}
+          <View style={estilos.pildoras}>
+            {propiedad.tipoInmueble ? <Pildora texto={ETIQUETA_INMUEBLE[propiedad.tipoInmueble]} /> : null}
+            <Pildora texto={ETIQUETA_OPERACION[propiedad.tipoOperacion]} />
+            <Pildora texto={propiedad.moneda} />
+            <Pildora texto={ETIQUETA_ESTADO_PROPIEDAD[propiedad.estadoPropiedad]} />
+            <Pildora texto={ETIQUETA_ESTADO_CUENTA[resumen.estado]} cuenta={resumen.estado} />
+          </View>
+          <Rasgos propiedad={propiedad} />
+        </View>
 
-      <Tarjeta vidrio>
-        <FilaDato etiqueta="Precio" valor={formatoMoneda(propiedad.precioTotal, propiedad.moneda)} />
-        <FilaDato etiqueta="Entrega inicial" valor={formatoMoneda(propiedad.entregaInicial, propiedad.moneda)} />
-        <FilaDato etiqueta="Financiado" valor={propiedad.esFinanciado ? "Sí" : "No"} />
-        {propiedad.esFinanciado && resumen.cuotasTotales > 0 ? (
-          <>
-            <FilaDato etiqueta="Cuotas pagas" valor={`${resumen.cuotasPagadas} de ${resumen.cuotasTotales}`} />
-            <FilaDato
-              etiqueta="Monto de cuota"
-              valor={formatoMoneda(propiedad.montoCuota ?? 0, propiedad.moneda)}
-            />
-            <FilaDato
-              etiqueta="Saldo de cuotas"
-              valor={formatoMoneda(resumen.saldoCuotas, propiedad.moneda)}
-              destacado
-            />
-          </>
+        {resumen.planIncompleto ? (
+          <AvisoAmbar texto="Falta el plan de cuotas: cantidad, monto o próximo vencimiento." />
         ) : null}
-        <FilaDato etiqueta="Impuestos impagos" valor={formatoMoneda(resumen.impuestosImpagos, propiedad.moneda)} />
-      </Tarjeta>
+        {Math.abs(resumen.diferenciaPlan) > 1 ? (
+          <AvisoAmbar
+            texto={`El plan de cuotas (${formatoMoneda(resumen.totalEsperadoCuotas, propiedad.moneda)}) no coincide con precio menos entrega (${formatoMoneda(resumen.montoFinanciado, propiedad.moneda)}). El saldo usa el plan de cuotas.`}
+          />
+        ) : null}
 
-      {propiedad.notas.trim() ? (
-        <Tarjeta vidrio>
-          <Text style={tipo.seccion}>Notas</Text>
-          <Text style={tipo.cuerpo}>{propiedad.notas}</Text>
-        </Tarjeta>
-      ) : null}
+        <View style={estilos.tarjeta}>
+          <Linea etiqueta="Precio" valor={formatoMoneda(propiedad.precioTotal, propiedad.moneda)} />
+          <Linea etiqueta="Entrega inicial" valor={formatoMoneda(propiedad.entregaInicial, propiedad.moneda)} />
+          {propiedad.esFinanciado && resumen.cuotasTotales > 0 ? (
+            <Linea etiqueta="Saldo de cuotas" valor={formatoMoneda(resumen.saldoCuotas, propiedad.moneda)} />
+          ) : null}
+          <Linea etiqueta="Impuestos impagos" valor={formatoMoneda(resumen.impuestosImpagos, propiedad.moneda)} ultima />
+        </View>
 
-      {propiedad.esFinanciado ? (
-        <View style={estilos.bloque}>
-          <Text style={tipo.seccion}>Cuotas</Text>
-          {resumen.cuotasTotales === 0 ? (
-            <Text style={tipo.ayuda}>Editá la propiedad para definir cantidad, monto y próximo vencimiento de cuota.</Text>
-          ) : cuotasVisibles.length === 0 ? (
-            <Text style={tipo.ayuda}>Todas las cuotas están pagas.</Text>
+        {propiedad.notas.trim() ? (
+          <View style={estilos.tarjeta}>
+            <Text style={[tipo.semi, estilos.seccion]}>Notas</Text>
+            <Text style={[tipo.texto, estilos.blanco]}>{propiedad.notas}</Text>
+          </View>
+        ) : null}
+
+        {propiedad.esFinanciado ? (
+          <View style={estilos.tarjeta}>
+            <Text style={[tipo.semi, estilos.seccion]}>Cuotas</Text>
+            {resumen.cuotasTotales === 0 ? (
+              <Text style={[tipo.texto, estilos.suave]}>Editá la propiedad para definir cantidad, monto y próximo vencimiento de cuota.</Text>
+            ) : cuotasVisibles.length === 0 ? (
+              <Text style={[tipo.texto, estilos.suave]}>Todas las cuotas están pagas.</Text>
+            ) : (
+              cuotasVisibles.map((cuota) => (
+                <FilaCuota
+                  key={cuota.numero}
+                  cuota={cuota}
+                  moneda={propiedad.moneda}
+                  hoy={cartera.hoy}
+                  animar={definido && !reducir && recienPagadas.includes(cuota.numero)}
+                  onPagar={() =>
+                    navigation.navigate("PagoForm", {
+                      propiedadId: propiedad.id,
+                      tipo: "cuota",
+                      numeroCuota: cuota.numero,
+                    })
+                  }
+                />
+              ))
+            )}
+            {resumen.cuotasTotales > 0 && (impagas.length > 6 || resumen.cuotasPagadas > 0) ? (
+              <Pressable onPress={() => setVerCuotas((valor) => !valor)}>
+                <Text style={[tipo.negrita, estilos.link]}>{verCuotas ? "Ver solo pendientes" : "Ver cronograma completo"}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        <View style={estilos.tarjeta}>
+          <Text style={[tipo.semi, estilos.seccion]}>Impuestos</Text>
+          {impuestos.length === 0 ? (
+            <Text style={[tipo.texto, estilos.suave]}>Todavía no hay impuestos cargados.</Text>
           ) : (
-            cuotasVisibles.map((cuota) => (
-              <FilaCuota
-                key={cuota.numero}
-                cuota={cuota}
-                moneda={propiedad.moneda}
-                hoy={cartera.hoy}
-                onPagar={() =>
-                  navigation.navigate("PagoForm", {
-                    propiedadId: propiedad.id,
-                    tipo: "cuota",
-                    numeroCuota: cuota.numero,
-                  })
-                }
-              />
+            impuestos.map((impuesto) => (
+              <Pressable
+                key={impuesto.id}
+                onPress={() => navigation.navigate("ImpuestoForm", { propiedadId: propiedad.id, impuestoId: impuesto.id })}
+                style={estilos.item}
+              >
+                <View style={estilos.flex}>
+                  <Text style={[tipo.negrita, estilos.itemTitulo]}>{impuesto.concepto}</Text>
+                  <Text style={[tipo.texto, estilos.suave]}>
+                    {impuesto.pagado ? "Pago" : textoPlazo(impuesto.fechaVencimiento, cartera.hoy)} ·{" "}
+                    {formatoFecha(impuesto.fechaVencimiento)}
+                  </Text>
+                </View>
+                <Text style={[tipo.numero, estilos.itemMonto]}>{formatoMoneda(impuesto.monto, propiedad.moneda)}</Text>
+              </Pressable>
             ))
           )}
-          {resumen.cuotasTotales > 0 && (impagas.length > 6 || resumen.cuotasPagadas > 0) ? (
-            <Pressable onPress={() => setVerCuotas((valor) => !valor)}>
-              <Text style={[tipo.negrita, estilos.link]}>{verCuotas ? "Ver solo pendientes" : "Ver cronograma completo"}</Text>
+        </View>
+
+        <View style={estilos.tarjeta}>
+          <Text style={[tipo.semi, estilos.seccion]}>Pagos</Text>
+          {pagos.length === 0 ? (
+            <Text style={[tipo.texto, estilos.suave]}>Cuando registres un pago, queda en este historial.</Text>
+          ) : (
+            pagosVisibles.map((pago) => (
+              <View key={pago.id} style={estilos.item}>
+                <View style={estilos.flex}>
+                  <Text style={[tipo.negrita, estilos.itemTitulo]}>
+                    {pago.tipo === "cuota" ? `Cuota ${pago.numeroCuota ?? "—"}` : "Impuesto"} · {pago.medioPago}
+                  </Text>
+                  <Text style={[tipo.texto, estilos.suave]}>
+                    {formatoFecha(pago.fechaPago)}
+                    {pago.nota ? ` · ${pago.nota}` : ""}
+                  </Text>
+                </View>
+                <View style={estilos.lado}>
+                  <Text style={[tipo.numero, estilos.itemMonto]}>{formatoMoneda(pago.monto, propiedad.moneda)}</Text>
+                  <Pressable
+                    onPress={() =>
+                      Alert.alert("Eliminar pago", "Si era un impuesto, vuelve a figurar como impago.", [
+                        { text: "Cancelar", style: "cancel" },
+                        { text: "Eliminar", style: "destructive", onPress: () => void eliminarPago(pago.id) },
+                      ])
+                    }
+                  >
+                    <Text style={[tipo.negrita, estilos.peligro]}>Eliminar</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))
+          )}
+          {pagos.length > 6 ? (
+            <Pressable onPress={() => setVerPagos((valor) => !valor)}>
+              <Text style={[tipo.negrita, estilos.link]}>{verPagos ? "Ver menos" : "Ver todos los pagos"}</Text>
             </Pressable>
           ) : null}
         </View>
-      ) : null}
 
-      <View style={estilos.bloque}>
-        <Text style={tipo.seccion}>Impuestos</Text>
-        {impuestos.length === 0 ? (
-          <Text style={tipo.ayuda}>Todavía no hay impuestos cargados.</Text>
-        ) : (
-          impuestos.map((impuesto) => (
-            <Pressable
-              key={impuesto.id}
-              onPress={() => navigation.navigate("ImpuestoForm", { propiedadId: propiedad.id, impuestoId: impuesto.id })}
-              style={estilos.item}
-            >
-              <View style={estilos.flex}>
-                <Text style={[tipo.negrita, estilos.itemTitulo]}>{impuesto.concepto}</Text>
-                <Text style={tipo.ayuda}>
-                  {impuesto.pagado ? "Pago" : textoPlazo(impuesto.fechaVencimiento, cartera.hoy)} ·{" "}
-                  {formatoFecha(impuesto.fechaVencimiento)}
-                </Text>
-              </View>
-              <Text style={[tipo.numero, estilos.itemMonto]}>{formatoMoneda(impuesto.monto, propiedad.moneda)}</Text>
-            </Pressable>
-          ))
-        )}
+        <ZonaCuidado
+          onPress={() => {
+            setFalloBorrado(false);
+            setConfirmar(true);
+          }}
+        />
+      </ScrollView>
+
+      <View style={[estilos.pie, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate("ImpuestoForm", { propiedadId: propiedad.id })}
+          style={estilos.botonImpuesto}
+        >
+          <Text style={[tipo.boton, estilos.botonImpuestoTexto]}>Impuesto</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate("PagoForm", { propiedadId: propiedad.id })}
+          style={estilos.botonPago}
+        >
+          <Text style={[tipo.boton, estilos.botonPagoTexto]}>Registrar pago</Text>
+        </Pressable>
       </View>
 
-      <View style={estilos.bloque}>
-        <Text style={tipo.seccion}>Pagos</Text>
-        {pagos.length === 0 ? (
-          <Text style={tipo.ayuda}>Cuando registres un pago, queda en este historial.</Text>
-        ) : (
-          pagosVisibles.map((pago) => (
-            <View key={pago.id} style={estilos.item}>
-              <View style={estilos.flex}>
-                <Text style={[tipo.negrita, estilos.itemTitulo]}>
-                  {pago.tipo === "cuota" ? `Cuota ${pago.numeroCuota ?? "—"}` : "Impuesto"} · {pago.medioPago}
-                </Text>
-                <Text style={tipo.ayuda}>
-                  {formatoFecha(pago.fechaPago)}
-                  {pago.nota ? ` · ${pago.nota}` : ""}
-                </Text>
-              </View>
-              <View style={estilos.lado}>
-                <Text style={[tipo.numero, estilos.itemMonto]}>{formatoMoneda(pago.monto, propiedad.moneda)}</Text>
-                <Pressable
-                  onPress={() =>
-                    Alert.alert("Eliminar pago", "Si era un impuesto, vuelve a figurar como impago.", [
-                      { text: "Cancelar", style: "cancel" },
-                      { text: "Eliminar", style: "destructive", onPress: () => void eliminarPago(pago.id) },
-                    ])
-                  }
-                >
-                  <Text style={[tipo.negrita, estilos.peligro]}>Eliminar</Text>
-                </Pressable>
-              </View>
-            </View>
-          ))
-        )}
-        {pagos.length > 6 ? (
-          <Pressable onPress={() => setVerPagos((valor) => !valor)}>
-            <Text style={[tipo.negrita, estilos.link]}>{verPagos ? "Ver menos" : "Ver todos los pagos"}</Text>
-          </Pressable>
-        ) : null}
-      </View>
-
-      <Boton titulo="Eliminar propiedad" variante="peligro" onPress={confirmarEliminar} />
-    </PantallaBase>
+      <DialogoEliminar
+        visible={confirmar}
+        titulo={propiedad.titulo}
+        ocupado={borrando}
+        fallo={falloBorrado}
+        onCancelar={() => {
+          if (!borrando) setConfirmar(false);
+        }}
+        onConfirmar={() => void confirmarEliminar()}
+      />
+    </View>
   );
 }
 
-function Caracteristicas({ propiedad }: { propiedad: Propiedad }) {
-  const partes = [
-    propiedad.dormitorios != null ? `${propiedad.dormitorios} dorm.` : null,
-    propiedad.banos != null ? `${propiedad.banos} baños` : null,
-    propiedad.ambientes != null ? `${propiedad.ambientes} amb.` : null,
-    propiedad.superficieTotal != null ? `${montoAInput(propiedad.superficieTotal)} m² totales` : null,
-    propiedad.superficieCubierta != null ? `${montoAInput(propiedad.superficieCubierta)} m² cubiertos` : null,
-    propiedad.cochera ? "Cochera" : null,
-  ].filter((item): item is string => Boolean(item));
-  if (partes.length === 0) return null;
-  return <Text style={tipo.ayuda}>{partes.join(" · ")}</Text>;
+function Fondo({ foto }: { foto: string | null }) {
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Image source={foto ? { uri: foto } : living} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} />
+      <LinearGradient
+        colors={["rgba(8,10,12,0.78)", "rgba(8,10,12,0.72)", "rgba(8,10,12,0.88)"]}
+        locations={[0, 0.4, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
+  );
+}
+
+function Pildora({ texto, cuenta }: { texto: string; cuenta?: EstadoCuenta }) {
+  const atrasada = cuenta === "atrasado";
+  const porVencer = cuenta === "por_vencer";
+  return (
+    <View style={[estilos.pildora, atrasada && estilos.pildoraAtrasada, porVencer && estilos.pildoraPorVencer]}>
+      <Text style={[tipo.semi, estilos.pildoraTexto, atrasada && estilos.pildoraTextoAtrasada]}>{texto}</Text>
+    </View>
+  );
+}
+
+function Rasgos({ propiedad }: { propiedad: Propiedad }) {
+  const rasgos: { icono: keyof typeof Ionicons.glyphMap; texto: string }[] = [];
+  if (propiedad.dormitorios != null) rasgos.push({ icono: "bed-outline", texto: `${propiedad.dormitorios} dorm.` });
+  if (propiedad.banos != null) rasgos.push({ icono: "water-outline", texto: `${propiedad.banos} baños` });
+  if (propiedad.ambientes != null) rasgos.push({ icono: "grid-outline", texto: `${propiedad.ambientes} amb.` });
+  if (propiedad.superficieTotal != null) {
+    rasgos.push({ icono: "expand-outline", texto: `${montoAInput(propiedad.superficieTotal)} m²` });
+  }
+  if (propiedad.superficieCubierta != null) {
+    rasgos.push({ icono: "square-outline", texto: `${montoAInput(propiedad.superficieCubierta)} m² cub.` });
+  }
+  if (rasgos.length === 0) return null;
+  return (
+    <View style={estilos.rasgos}>
+      {rasgos.map((rasgo) => (
+        <View key={rasgo.texto} style={estilos.rasgo}>
+          <Ionicons name={rasgo.icono} size={16} color={AMBAR} />
+          <Text style={[tipo.texto, estilos.rasgoTexto]}>{rasgo.texto}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function AvisoAmbar({ texto }: { texto: string }) {
+  return (
+    <View style={estilos.aviso}>
+      <Ionicons name="alert-circle-outline" size={20} color={TINTA} />
+      <Text style={[tipo.texto, estilos.avisoTexto]}>{texto}</Text>
+    </View>
+  );
+}
+
+function Linea({ etiqueta, valor, ultima = false }: { etiqueta: string; valor: string; ultima?: boolean }) {
+  return (
+    <View style={[estilos.linea, !ultima && estilos.lineaSeparador]}>
+      <Text style={[tipo.texto, estilos.lineaEtiqueta]}>{etiqueta}</Text>
+      <Text style={[tipo.numero, estilos.lineaValor]}>{valor}</Text>
+    </View>
+  );
 }
 
 function FilaCuota({
   cuota,
   moneda,
   hoy,
+  animar,
   onPagar,
 }: {
   cuota: CuotaProgramada;
   moneda: Moneda;
   hoy: string;
+  animar: boolean;
   onPagar: () => void;
 }) {
+  const opacidad = useRef(new Animated.Value(1)).current;
+  const subida = useRef(new Animated.Value(0)).current;
+  const atraso = !cuota.pagada && diasEntre(hoy, cuota.fechaVencimiento) < 0;
+  const estado = cuota.pagada ? "Paga" : atraso ? "Atrasada" : "Por vencer";
+
+  useEffect(() => {
+    if (!animar) return;
+    opacidad.setValue(0.35);
+    subida.setValue(8);
+    const entrada = Animated.parallel([
+      Animated.timing(opacidad, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(subida, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+    ]);
+    entrada.start();
+    return () => entrada.stop();
+  }, [animar, opacidad, subida]);
+
   return (
-    <View style={estilos.item}>
+    <Animated.View style={[estilos.item, { opacity: opacidad, transform: [{ translateY: subida }] }]}>
       <View style={estilos.flex}>
         <Text style={[tipo.negrita, estilos.itemTitulo]}>Cuota {cuota.numero}</Text>
-        <Text style={tipo.ayuda}>
-          {cuota.pagada ? "Paga" : textoPlazo(cuota.fechaVencimiento, hoy)} · {formatoFecha(cuota.fechaVencimiento)}
+        <Text style={[tipo.semi, estilos.estadoCuota, atraso && estilos.estadoAtrasada, cuota.pagada && estilos.estadoPaga]}>
+          {estado}
         </Text>
+        <Text style={[tipo.texto, estilos.suave]}>{formatoFecha(cuota.fechaVencimiento)}</Text>
         {!cuota.pagada && cuota.montoPagado > 0 ? (
           <Text style={[tipo.semi, estilos.parcial]}>Pago parcial {formatoMoneda(cuota.montoPagado, moneda)}</Text>
         ) : null}
@@ -299,52 +464,114 @@ function FilaCuota({
           </Pressable>
         ) : null}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
 const estilos = StyleSheet.create({
-  foto: {
-    width: "100%",
-    height: 180,
-    borderRadius: radio.md,
-    backgroundColor: colores.superficie,
-  },
-  header: { paddingHorizontal: 4 },
-  headerTexto: { color: "#FFFFFF", fontSize: 16, lineHeight: 20 },
-  caja: {
-    backgroundColor: vidrioFondo,
-    borderRadius: 20,
+  base: { flex: 1, backgroundColor: "#101214" },
+  flex: { flex: 1, gap: 16 },
+  contenido: { paddingHorizontal: 20, gap: 14 },
+  barra: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 40 },
+  editar: {
+    minHeight: 36,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: vidrioBorde,
-    padding: 16,
-    gap: espacio.sm,
+    borderColor: AMBAR,
+    paddingHorizontal: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  operacion: { color: colores.tinta, fontSize: 15, lineHeight: 20 },
-  estados: { flexDirection: "row", gap: espacio.lg },
-  flex: { flex: 1, gap: espacio.sm },
-  bloque: {
-    gap: espacio.sm,
-    backgroundColor: vidrioFondo,
-    borderRadius: 20,
+  editarTexto: { color: AMBAR, fontSize: 14 },
+  titulo: { color: "#FFFFFF", fontSize: 28, lineHeight: 34, width: "100%" },
+  direccion: { color: "rgba(255,255,255,0.9)", fontSize: 16, lineHeight: 22, width: "100%" },
+  tarjeta: {
+    backgroundColor: "rgba(16,18,20,0.62)",
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: vidrioBorde,
+    borderColor: "rgba(255,255,255,0.28)",
     padding: 16,
+    gap: 12,
   },
+  blanco: { color: "#FFFFFF" },
+  suave: { color: "rgba(255,255,255,0.78)", fontSize: 14, lineHeight: 20 },
+  seccion: { color: "rgba(255,255,255,0.72)", fontSize: 13 },
+  progreso: { gap: 8 },
+  progresoTexto: { color: "#FFFFFF", fontSize: 15, lineHeight: 20 },
+  pista: { height: 6, borderRadius: 99, backgroundColor: "rgba(255,255,255,0.18)", overflow: "hidden" },
+  relleno: { height: "100%", borderRadius: 99, backgroundColor: AMBAR },
+  pildoras: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  pildora: {
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  pildoraPorVencer: { backgroundColor: "rgba(242,179,93,0.28)" },
+  pildoraAtrasada: { backgroundColor: "rgba(229,115,106,0.28)" },
+  pildoraTexto: { color: "#FFFFFF", fontSize: 13, lineHeight: 18 },
+  pildoraTextoAtrasada: { color: "#F6D2CD" },
+  rasgos: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  rasgo: { flexDirection: "row", alignItems: "center", gap: 6 },
+  rasgoTexto: { color: "#FFFFFF", fontSize: 14, lineHeight: 18 },
+  aviso: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    borderRadius: 16,
+    backgroundColor: "rgba(242,179,93,0.88)",
+    padding: 14,
+  },
+  avisoTexto: { flex: 1, color: TINTA, fontSize: 14, lineHeight: 20 },
+  linea: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 10 },
+  lineaSeparador: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(255,255,255,0.28)" },
+  lineaEtiqueta: { color: "rgba(255,255,255,0.78)", fontSize: 15, lineHeight: 20, flexShrink: 1 },
+  lineaValor: { color: "#FFFFFF", fontSize: 15, lineHeight: 20, textAlign: "right" },
   item: {
     flexDirection: "row",
-    gap: espacio.md,
-    backgroundColor: "rgba(255,255,255,0.72)",
+    gap: 12,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderRadius: 16,
+    padding: 12,
+  },
+  itemTitulo: { color: "#FFFFFF", fontSize: 15, lineHeight: 20 },
+  itemMonto: { color: "#FFFFFF", fontSize: 14, lineHeight: 18, textAlign: "right" },
+  lado: { alignItems: "flex-end", gap: 4 },
+  link: { color: AMBAR, fontSize: 14, lineHeight: 18 },
+  peligro: { color: "#E5736A", fontSize: 13, lineHeight: 18 },
+  parcial: { color: AMBAR, fontSize: 12, lineHeight: 16 },
+  estadoCuota: { color: AMBAR, fontSize: 13, lineHeight: 18 },
+  estadoPaga: { color: "rgba(255,255,255,0.78)" },
+  estadoAtrasada: { color: "#F6D2CD" },
+  pie: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    backgroundColor: "rgba(16,18,20,0.92)",
+  },
+  botonImpuesto: {
+    flex: 1,
+    minHeight: 52,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.9)",
-    padding: espacio.md,
+    borderColor: AMBAR,
+    backgroundColor: "rgba(16,18,20,0.62)",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  itemTitulo: { color: colores.tinta, fontSize: 15, lineHeight: 20 },
-  itemMonto: { color: colores.tinta, fontSize: 14, lineHeight: 18, textAlign: "right", flexShrink: 1 },
-  lado: { alignItems: "flex-end", gap: 4 },
-  link: { color: colores.acento, fontSize: 14, lineHeight: 18 },
-  peligro: { color: colores.atrasado, fontSize: 13, lineHeight: 18 },
-  parcial: { color: colores.porVencer, fontSize: 12, lineHeight: 16 },
-  pie: { flexDirection: "row", gap: espacio.sm },
+  botonImpuestoTexto: { color: "#FFFFFF" },
+  botonPago: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: 16,
+    backgroundColor: AMBAR,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  botonPagoTexto: { color: TINTA },
 });
