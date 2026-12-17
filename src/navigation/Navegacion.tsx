@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { NavigationContainer, DefaultTheme } from "@react-navigation/native";
+import { CommonActions, NavigationContainer, DefaultTheme } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
@@ -120,11 +120,18 @@ function Pestanas() {
         tabBarItemStyle: estilos.item,
         sceneStyle: { backgroundColor: "transparent" },
       }}
-      screenListeners={({ route }) => ({
-        tabPress: () => {
+      screenListeners={({ navigation, route }) => ({
+        tabPress: (evento) => {
           const indice = APARTADOS.indexOf(route.name);
-          if (indice < 0) return;
-          recorrido.pedir(indice);
+          if (indice < 0 || navigation.getState().index === indice) return;
+          evento.preventDefault();
+          const menu = navigation.getState().key;
+          recorrido.pedir(indice, () => {
+            navigation.dispatch({
+              ...CommonActions.navigate(route.name),
+              target: menu,
+            });
+          });
         },
       })}
     >
