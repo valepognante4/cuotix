@@ -1,3 +1,4 @@
+import { esPagoDeFicha } from "./cuotas";
 import { numeroFinito, redondearMoneda } from "./format";
 import type { Pago } from "../types/models";
 
@@ -20,7 +21,7 @@ export function diferenciaCuotasYaPagadas(args: {
   const monto = redondearMoneda(numeroFinito(args.montoCuota));
   const pagadas = Number.isInteger(args.pagadas) && args.pagadas > 0 ? args.pagadas : 0;
   const propios = args.pagos.filter(
-    (pago) => pago.propiedadId === args.propiedadId && pago.tipo === "cuota",
+    (pago) => pago.propiedadId === args.propiedadId && esPagoDeFicha(pago),
   );
   const agregar: PagoSinId[] = [];
 

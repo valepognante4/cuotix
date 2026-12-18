@@ -1,14 +1,15 @@
-import { armarCuotas, type CuotaProgramada } from "./cuotas";
+import { renovarAlquileres } from "./alquileres";
+import { cuotasDePropiedad, sentidoDeContrato, type CuotaOperacion } from "./contratos";
+import { esPagoDeFicha } from "./cuotas";
 import { diasEntre, esFechaISO, mismoMes } from "./fechas";
 import { numeroFinito, redondearMoneda } from "./format";
 import {
   MONEDAS,
   type BaseDatos,
   type EstadoCuenta,
-  type Impuesto,
   type Moneda,
-  type Pago,
   type Propiedad,
+  type TipoOperacion,
   type TipoPago,
 } from "../types/models";
 
@@ -17,6 +18,9 @@ export const DIAS_POR_VENCER = 7;
 
 export interface Obligacion {
   tipo: TipoPago;
+  tipoOperacion: TipoOperacion;
+  sentido: "ingreso" | "egreso";
+  cuotaId?: string;
   propiedadId: string;
   tituloPropiedad: string;
   etiqueta: string;
@@ -31,7 +35,7 @@ export interface Obligacion {
 export interface ResumenPropiedad {
   propiedadId: string;
   estado: EstadoCuenta;
-  cuotas: CuotaProgramada[];
+  cuotas: CuotaOperacion[];
   cuotasPagadas: number;
   cuotasTotales: number;
   montoFinanciado: number;
@@ -88,21 +92,23 @@ function porFecha(a: Obligacion, b: Obligacion): number {
 
 export function evaluarPropiedad(
   propiedad: Propiedad,
-  impuestos: Impuesto[],
-  pagos: Pago[],
+  datos: BaseDatos,
   hoy: string,
 ): ResumenPropiedad {
-  const impuestosPropios = impuestos.filter((item) => item.propiedadId === propiedad.id);
-  const pagosPropios = pagos.filter((item) => item.propiedadId === propiedad.id);
-  const cuotas = armarCuotas(propiedad, pagosPropios);
+  const impuestosPropios = datos.impuestos.filter((item) => item.propiedadId === propiedad.id);
+  const pagosPropios = datos.pagos.filter((item) => item.propiedadId === propiedad.id);
+  const cuotas = cuotasDePropiedad(datos, propiedad);
+  // El saldo de la ficha no mezcla contratos adicionales ni sus monedas.
+  const principales = cuotas.filter((cuota) => cuota.contratoId === propiedad.contratoAlquilerId);
   const cuotasPagadas = cuotas.filter((cuota) => cuota.pagada).length;
-  const totalEsperadoCuotas = redondearMoneda(cuotas.reduce((suma, cuota) => suma + cuota.monto, 0));
-  const totalPagadoCuotas = redondearMoneda(
-    pagosPropios
-      .filter((pago) => pago.tipo === "cuota")
-      .reduce((suma, pago) => suma + numeroFinito(pago.monto), 0),
-  );
-  const saldoCuotas = redondearMoneda(Math.max(0, totalEsperadoCuotas - totalPagadoCuotas));
+  const totalEsperadoCuotas = redondearMoneda(principales.reduce((suma, cuota) => suma + cuota.monto, 0));
+  const alquiler = propiedad.tipoOperacion === "alquiler";
+  const totalPagadoCuotas = redondearMoneda(alquiler
+    ? principales.reduce((suma, cuota) => suma + cuota.montoPagado, 0)
+    : pagosPropios.filter(esPagoDeFicha).reduce((suma, pago) => suma + numeroFinito(pago.monto), 0));
+  const saldoCuotas = redondearMoneda(alquiler
+    ? principales.reduce((suma, cuota) => suma + cuota.pendiente, 0)
+    : Math.max(0, totalEsperadoCuotas - totalPagadoCuotas));
   const montoFinanciado = propiedad.esFinanciado
     ? redondearMoneda(
         Math.max(0, numeroFinito(propiedad.precioTotal) - numeroFinito(propiedad.entregaInicial)),
@@ -121,12 +127,15 @@ export function evaluarPropiedad(
     const dias = diasEntre(hoy, cuota.fechaVencimiento);
     obligaciones.push({
       tipo: "cuota",
+      tipoOperacion: cuota.tipoOperacion,
+      sentido: sentidoDeContrato(cuota.tipoOperacion),
+      cuotaId: cuota.cuotaId,
       propiedadId: propiedad.id,
       tituloPropiedad: propiedad.titulo || "Sin título",
       etiqueta: `Cuota ${cuota.numero}`,
       fechaVencimiento: cuota.fechaVencimiento,
       monto: cuota.pendiente,
-      moneda: propiedad.moneda,
+      moneda: cuota.moneda,
       numeroCuota: cuota.numero,
       diasHastaVencimiento: dias,
       clase: claseDe(dias),
@@ -138,6 +147,8 @@ export function evaluarPropiedad(
     const dias = diasEntre(hoy, impuesto.fechaVencimiento);
     obligaciones.push({
       tipo: "impuesto",
+      tipoOperacion: propiedad.tipoOperacion,
+      sentido: "egreso",
       propiedadId: propiedad.id,
       tituloPropiedad: propiedad.titulo || "Sin título",
       etiqueta: impuesto.concepto || "Impuesto",
@@ -167,8 +178,8 @@ export function evaluarPropiedad(
     saldoCuotas,
     impuestosImpagos,
     saldoPendiente: redondearMoneda(saldoCuotas + impuestosImpagos),
-    planIncompleto: propiedad.esFinanciado && cuotas.length === 0,
-    diferenciaPlan: cuotas.length > 0 ? redondearMoneda(montoFinanciado - totalEsperadoCuotas) : 0,
+    planIncompleto: propiedad.esFinanciado && principales.length === 0,
+    diferenciaPlan: !alquiler && principales.length > 0 ? redondearMoneda(montoFinanciado - totalEsperadoCuotas) : 0,
     atrasados,
     porVencer,
     futuros,
@@ -182,16 +193,21 @@ export function peorEstado(estados: EstadoCuenta[]): EstadoCuenta {
   return "al_dia";
 }
 
-export function evaluarCartera(datos: BaseDatos, hoy: string): Cartera {
+export function evaluarCartera(base: BaseDatos, hoy: string): Cartera {
+  const datos = renovarAlquileres(base, hoy);
   const porId: Record<string, ResumenPropiedad> = {};
   const saldoPorMoneda: Record<Moneda, number> = { ARS: 0, USD: 0 };
 
   for (const propiedad of datos.propiedades) {
-    const resumen = evaluarPropiedad(propiedad, datos.impuestos, datos.pagos, hoy);
+    const resumen = evaluarPropiedad(propiedad, datos, hoy);
     porId[propiedad.id] = resumen;
     saldoPorMoneda[propiedad.moneda] = redondearMoneda(
       saldoPorMoneda[propiedad.moneda] + resumen.saldoPendiente,
     );
+    for (const cuota of resumen.cuotas) {
+      if (cuota.contratoId === propiedad.contratoAlquilerId) continue;
+      saldoPorMoneda[cuota.moneda] = redondearMoneda(saldoPorMoneda[cuota.moneda] + cuota.pendiente);
+    }
   }
 
   const resumenes = Object.values(porId);
@@ -226,6 +242,8 @@ export interface MovimientoMes {
   moneda: Moneda;
   aPagar: number;
   aCobrar: number;
+  ventas: number;
+  alquileres: number;
 }
 
 export interface ProximoVencimiento {
@@ -239,44 +257,29 @@ export interface ProximoVencimiento {
   diasHastaVencimiento: number;
 }
 
-/** Cuotas impagas que vencen en el mes de `hoy`, separadas por moneda y por compra/venta. */
-export function resumenDelMes(datos: BaseDatos, hoy: string): MovimientoMes[] {
-  const totales: Record<Moneda, { aPagar: number; aCobrar: number }> = {
-    ARS: { aPagar: 0, aCobrar: 0 },
-    USD: { aPagar: 0, aCobrar: 0 },
-  };
+function cuotasPendientes({ general }: Cartera) {
+  return [...general.atrasados, ...general.porVencer, ...general.masAdelante].filter((item) => item.tipo === "cuota");
+}
 
-  for (const propiedad of datos.propiedades) {
-    for (const cuota of armarCuotas(propiedad, datos.pagos)) {
-      if (cuota.pagada || cuota.pendiente <= 0 || !mismoMes(cuota.fechaVencimiento, hoy)) continue;
-      const lado = propiedad.tipoOperacion === "venta" ? "aCobrar" : "aPagar";
-      totales[propiedad.moneda][lado] = redondearMoneda(totales[propiedad.moneda][lado] + cuota.pendiente);
+/** Solo el pendiente de cada operación. Depósitos e impuestos no son cuotas. */
+export function resumenDelMes(datos: BaseDatos, hoy: string, cartera = evaluarCartera(datos, hoy)): MovimientoMes[] {
+  const mes = cuotasPendientes(cartera).filter((item) => mismoMes(item.fechaVencimiento, hoy));
+  return MONEDAS.map((moneda) => {
+    const totales = { compra: 0, venta: 0, alquiler: 0 };
+    for (const item of mes) {
+      if (item.moneda !== moneda) continue;
+      totales[item.tipoOperacion] = redondearMoneda(totales[item.tipoOperacion] + item.monto);
     }
-  }
-
-  return MONEDAS.filter((moneda) => totales[moneda].aPagar > 0 || totales[moneda].aCobrar > 0).map(
-    (moneda) => ({ moneda, aPagar: totales[moneda].aPagar, aCobrar: totales[moneda].aCobrar }),
-  );
+    const { compra: aPagar, venta: ventas, alquiler: alquileres } = totales;
+    return { moneda, aPagar, ventas, alquileres, aCobrar: redondearMoneda(ventas + alquileres) };
+  }).filter((item) => item.aPagar > 0 || item.aCobrar > 0);
 }
 
 /** Cuotas impagas más cercanas, vencidas primero. */
-export function proximosVencimientos(datos: BaseDatos, hoy: string, limite = 5): ProximoVencimiento[] {
-  const items: ProximoVencimiento[] = [];
-  for (const propiedad of datos.propiedades) {
-    for (const cuota of armarCuotas(propiedad, datos.pagos)) {
-      if (cuota.pagada || cuota.pendiente <= 0 || !esFechaISO(cuota.fechaVencimiento)) continue;
-      items.push({
-        propiedadId: propiedad.id,
-        titulo: propiedad.titulo || "Sin título",
-        numero: cuota.numero,
-        fechaVencimiento: cuota.fechaVencimiento,
-        monto: cuota.pendiente,
-        moneda: propiedad.moneda,
-        sentido: propiedad.tipoOperacion === "venta" ? "ingreso" : "egreso",
-        diasHastaVencimiento: diasEntre(hoy, cuota.fechaVencimiento),
-      });
-    }
-  }
+export function proximosVencimientos(datos: BaseDatos, hoy: string, limite = 5, cartera = evaluarCartera(datos, hoy)): ProximoVencimiento[] {
+  const items = cuotasPendientes(cartera).map((item) => ({
+    ...item, titulo: item.tituloPropiedad, numero: item.numeroCuota!,
+  }));
   items.sort((a, b) => {
     if (a.fechaVencimiento === b.fechaVencimiento) return a.titulo.localeCompare(b.titulo, "es");
     return a.fechaVencimiento < b.fechaVencimiento ? -1 : 1;

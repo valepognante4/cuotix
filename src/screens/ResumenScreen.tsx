@@ -89,8 +89,8 @@ export function ResumenScreen({ navigation }: Props) {
   const { general } = cartera;
   const { reducir, definido } = useMovimiento();
   const ordenadas = ordenarPropiedades(datos.propiedades, cartera.porId);
-  const mes = resumenDelMes(datos, cartera.hoy);
-  const proximo = proximosVencimientos(datos, cartera.hoy)[0];
+  const mes = resumenDelMes(datos, cartera.hoy, cartera);
+  const proximo = proximosVencimientos(datos, cartera.hoy, 1, cartera)[0];
   const hayPropiedades = datos.propiedades.length > 0;
   const preparado = definido && recorrido.asentado;
   const [monedaMes, setMonedaMes] = useState<Moneda>(mes[0]?.moneda ?? "ARS");
@@ -151,7 +151,9 @@ export function ResumenScreen({ navigation }: Props) {
                       <Text style={[tipo.numero, estilos.proximoMonto]}>
                         {formatoMoneda(proximo.monto, proximo.moneda)}
                       </Text>
-                      <Text style={[tipo.texto, estilos.ayuda]}>{formatoFecha(proximo.fechaVencimiento)}</Text>
+                      <Text style={[tipo.texto, estilos.ayuda]}>
+                        {proximo.sentido === "ingreso" ? "A cobrar" : "A pagar"} · {formatoFecha(proximo.fechaVencimiento)}
+                      </Text>
                     </Pressable>
                     <Aro
                       progreso={avanceDias(proximo.diasHastaVencimiento)}
@@ -254,9 +256,15 @@ export function ResumenScreen({ navigation }: Props) {
                         </Text>
                       </View>
                       <View style={estilos.metrica}>
-                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar</Text>
+                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar por ventas</Text>
                         <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
-                          {formatoMoneda(movimiento.aCobrar, movimiento.moneda)}
+                          {formatoMoneda(movimiento.ventas, movimiento.moneda)}
+                        </Text>
+                      </View>
+                      <View style={estilos.metrica}>
+                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar por alquileres</Text>
+                        <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
+                          {formatoMoneda(movimiento.alquileres, movimiento.moneda)}
                         </Text>
                       </View>
                     </View>
@@ -298,7 +306,7 @@ export function ResumenScreen({ navigation }: Props) {
                 {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
                 <Text style={[tipo.cartel, estilos.vacioTitulo]}>Todavía no hay propiedades</Text>
                 <Text style={[tipo.texto, estilos.vacioDetalle]}>
-                  Cargá una compra o una venta para seguir cuotas, impuestos y si la cuenta está al día.
+                  Cargá una compra, una venta o un alquiler para seguir los vencimientos.
                 </Text>
                 <Pressable
                   accessibilityRole="button"
@@ -748,11 +756,13 @@ const estilos = StyleSheet.create({
     color: TINTA,
   },
   par: {
-    flexDirection: "row",
     gap: 8,
   },
   metrica: {
-    flex: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
     backgroundColor: "rgba(255,255,255,0.08)",
     borderRadius: 12,
     paddingHorizontal: 10,

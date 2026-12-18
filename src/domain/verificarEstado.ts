@@ -1,7 +1,8 @@
 import { evaluarCartera, proximosVencimientos, resumenDelMes } from "./estadoCuenta";
 import { sumarMeses } from "./fechas";
 import { NOTA_CUOTA_YA_PAGADA, diferenciaCuotasYaPagadas } from "./planCuotas";
-import type { BaseDatos, Pago, Propiedad } from "../types/models";
+import { migrarDatos } from "../storage/migraciones";
+import type { BaseDatosV1, Pago, Propiedad } from "../types/models";
 
 function falla(mensaje: string): never {
   throw new Error(mensaje);
@@ -30,8 +31,8 @@ function propiedadBase(parcial: Partial<Propiedad> = {}): Propiedad {
   };
 }
 
-function cartera(datos: BaseDatos, hoy: string) {
-  return evaluarCartera(datos, hoy);
+function cartera(datos: BaseDatosV1, hoy: string) {
+  return evaluarCartera(migrarDatos(datos), hoy);
 }
 
 export function verificarEstadoCuenta(): void {
@@ -379,7 +380,7 @@ const ventaMes = propiedadBase({
   precioTotal: 50_000,
   entregaInicial: 0,
 });
-const datosMes: BaseDatos = {
+const datosMes = migrarDatos({
   propiedades: [compraMes, ventaMes],
   impuestos: [
     {
@@ -392,7 +393,7 @@ const datosMes: BaseDatos = {
     },
   ],
   pagos: [],
-};
+} satisfies BaseDatosV1);
 const movimientos = resumenDelMes(datosMes, "2026-03-10");
 assert(movimientos.length === 2, "el mes separa pesos y dólares");
 assert(movimientos[0]?.moneda === "ARS" && movimientos[0]?.aPagar === 100_000, "la compra del mes suma en a pagar");

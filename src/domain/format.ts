@@ -160,13 +160,16 @@ export const ETIQUETA_ESTADO_PROPIEDAD: Record<EstadoPropiedad, string> = {
   en_financiacion: "En financiación",
   cancelada: "Cancelada",
   en_venta: "En venta",
+  en_alquiler: "En alquiler",
   alquilada: "Alquilada",
+  vendida: "Vendida",
   escrituracion_pendiente: "Escrituración pendiente",
 };
 
 export const ETIQUETA_OPERACION: Record<TipoOperacion, string> = {
   compra: "Compra",
   venta: "Venta",
+  alquiler: "Alquiler",
 };
 
 export const ETIQUETA_INMUEBLE: Record<TipoInmueble, string> = {

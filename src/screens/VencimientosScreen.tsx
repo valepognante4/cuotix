@@ -16,15 +16,17 @@ import { Ionicons } from "@expo/vector-icons";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ErrorCobro } from "../domain/contratos";
 import { type Obligacion } from "../domain/estadoCuenta";
 import { mismoMes } from "../domain/fechas";
 import { formatoMoneda, textoPlazo, tituloMes } from "../domain/format";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { PantallaBase } from "../components/PantallaBase";
+import { EtiquetaOperacion, FiltroOperacion } from "../components/Operacion";
 import { ALTO_MENU } from "../ui/recorrido";
 import { composicion, tipo } from "../theme/tema";
-import { MONEDAS, type Moneda } from "../types/models";
+import { MONEDAS, type Moneda, type TipoOperacion } from "../types/models";
 import type { RootStackParamList, VencimientosStackParamList } from "../navigation/types";
 
 type Props = CompositeScreenProps<
@@ -48,7 +50,6 @@ const VENTANAS: { id: Filtro; etiqueta: string }[] = [
 
 type ItemVence = Obligacion & {
   clave: string;
-  sentido: "ingreso" | "egreso";
 };
 
 type Grupo = {
@@ -62,7 +63,7 @@ type Grupo = {
 
 function claveDe(item: Obligacion): string {
   if (item.tipo === "impuesto") return `i-${item.impuestoId ?? item.propiedadId}`;
-  return `c-${item.propiedadId}-${item.numeroCuota ?? 0}`;
+  return `c-${item.cuotaId ?? `${item.propiedadId}-${item.numeroCuota ?? 0}`}`;
 }
 
 function tonoDe(dias: number): string {
@@ -79,7 +80,7 @@ function textoTotales(items: ItemVence[]): string {
     const aPagar = delTipo.filter((item) => item.sentido === "egreso").reduce((suma, item) => suma + item.monto, 0);
     const aCobrar = delTipo.filter((item) => item.sentido === "ingreso").reduce((suma, item) => suma + item.monto, 0);
     const trozos: string[] = [];
-    if (aPagar > 0) trozos.push(formatoMoneda(aPagar, moneda));
+    if (aPagar > 0) trozos.push(`A pagar ${formatoMoneda(aPagar, moneda)}`);
     if (aCobrar > 0) trozos.push(`A cobrar ${formatoMoneda(aCobrar, moneda)}`);
     if (trozos.length > 0) partes.push(trozos.join(" · "));
   }
@@ -111,6 +112,7 @@ export function VencimientosScreen({ navigation }: Props) {
   const { datos, registrarPago } = useDatos();
   const cartera = useCartera();
   const [filtro, setFiltro] = useState<Filtro>("mes");
+  const [operacion, setOperacion] = useState<TipoOperacion | null>(null);
   const [propiedadId, setPropiedadId] = useState<string | null>(null);
   const [reducir, setReducir] = useState(false);
   const [definido, setDefinido] = useState(false);
@@ -146,21 +148,13 @@ export function VencimientosScreen({ navigation }: Props) {
     return () => clearTimeout(reloj);
   }, [definido, reducir]);
 
-  const sentidoDe = useMemo(() => {
-    const mapa = new Map<string, "ingreso" | "egreso">();
-    for (const propiedad of datos.propiedades) {
-      mapa.set(propiedad.id, propiedad.tipoOperacion === "venta" ? "ingreso" : "egreso");
-    }
-    return mapa;
-  }, [datos.propiedades]);
-
   const todos = useMemo(() => {
     const crudas = [...cartera.general.atrasados, ...cartera.general.porVencer, ...cartera.general.masAdelante];
     return crudas
+      .filter((item) => !operacion || item.tipoOperacion === operacion)
       .map((item) => ({
         ...item,
         clave: claveDe(item),
-        sentido: sentidoDe.get(item.propiedadId) ?? "egreso",
       }))
       .sort((a, b) => {
         if (a.fechaVencimiento === b.fechaVencimiento) {
@@ -168,7 +162,7 @@ export function VencimientosScreen({ navigation }: Props) {
         }
         return a.fechaVencimiento < b.fechaVencimiento ? -1 : 1;
       });
-  }, [cartera.general.atrasados, cartera.general.masAdelante, cartera.general.porVencer, sentidoDe]);
+  }, [cartera.general, operacion]);
 
   const porPropiedad = useMemo(
     () => (propiedadId ? todos.filter((item) => item.propiedadId === propiedadId) : todos),
@@ -300,23 +294,37 @@ export function VencimientosScreen({ navigation }: Props) {
   function pedirPago(item: ItemVence) {
     const lado = item.sentido === "ingreso" ? "cobro" : "pago";
     Alert.alert(
-      "Registrar pago",
+      item.sentido === "ingreso" ? "Registrar cobro" : "Registrar pago",
       `¿Registramos el ${lado} de ${formatoMoneda(item.monto, item.moneda)} de ${item.tituloPropiedad}?`,
       [
         { text: "Cancelar", style: "cancel", onPress: () => setAbierta(null) },
+        ...(item.tipo === "cuota" ? [{
+          text: "Otro monto",
+          onPress: () => {
+            setAbierta(null);
+            const cuota = cartera.porId[item.propiedadId].cuotas.find((c) =>
+              c.cuotaId === item.cuotaId && c.numero === item.numeroCuota);
+            navigation.navigate("PagoForm", {
+              propiedadId: item.propiedadId, tipo: "cuota", numeroCuota: item.numeroCuota, contratoId: cuota?.contratoId,
+            });
+          },
+        }] : []),
         {
           text: "Registrar",
           onPress: () => {
             void registrarPago({
               propiedadId: item.propiedadId,
               tipo: item.tipo,
+              cuotaId: item.cuotaId,
               impuestoId: item.tipo === "impuesto" ? item.impuestoId : undefined,
               numeroCuota: item.tipo === "cuota" ? item.numeroCuota : undefined,
               monto: item.monto,
               fechaPago: cartera.hoy,
               medioPago: "Transferencia",
               nota: "",
-            }).then(() => setAbierta(null));
+            }).catch((error) => {
+              Alert.alert("No se pudo guardar", error instanceof ErrorCobro ? error.message : "Volvé a intentarlo.");
+            }).finally(() => setAbierta(null));
           },
         },
       ],
@@ -367,6 +375,11 @@ export function VencimientosScreen({ navigation }: Props) {
             );
           })}
         </ScrollView>
+        <FiltroOperacion valor={operacion} onChange={(valor) => {
+          setOperacion(valor);
+          setPropiedadId(null);
+          setAbierta(null);
+        }} />
         {variasPropiedades ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={estilos.propiedades}>
             <Pressable
@@ -407,13 +420,13 @@ export function VencimientosScreen({ navigation }: Props) {
             <View style={estilos.encabezadoLista}>
               {resumenMes.length > 0 ? (
                 <View style={estilos.resumen}>
-                  <Text style={[tipo.semi, estilos.resumenTitulo]}>A pagar este mes</Text>
+                  <Text style={[tipo.semi, estilos.resumenTitulo]}>Pendientes este mes</Text>
                   {resumenMes.map((linea) => (
                     <View key={linea.moneda} style={estilos.resumenFila}>
                       <Text style={[tipo.semi, estilos.resumenMoneda]}>{linea.moneda}</Text>
                       <View style={estilos.resumenMontos}>
                         {linea.aPagar > 0 ? (
-                          <Text style={[tipo.numero, estilos.resumenValor]}>{formatoMoneda(linea.aPagar, linea.moneda)}</Text>
+                          <Text style={[tipo.numero, estilos.resumenValor]}>A pagar {formatoMoneda(linea.aPagar, linea.moneda)}</Text>
                         ) : null}
                         {linea.aCobrar > 0 ? (
                           <Text style={[tipo.numero, estilos.resumenCobrar]}>
@@ -492,7 +505,8 @@ export function VencimientosScreen({ navigation }: Props) {
           const global = indiceDe.get(item.clave) ?? index;
           const pagada =
             item.tipo === "cuota"
-              ? cartera.porId[item.propiedadId]?.cuotas.find((cuota) => cuota.numero === item.numeroCuota)?.pagada === true
+              ? cartera.porId[item.propiedadId]?.cuotas.find((cuota) =>
+                cuota.cuotaId === item.cuotaId && cuota.numero === item.numeroCuota)?.pagada === true
               : false;
           return (
             <Fila
@@ -665,7 +679,7 @@ function Fila({
         <View style={estilos.desliza}>
           {mostrarPago ? (
             <Pressable accessibilityRole="button" onPress={onPagar} style={estilos.accionPago}>
-              <Text style={[tipo.boton, estilos.accionPagoTexto]}>Registrar pago</Text>
+              <Text style={[tipo.boton, estilos.accionPagoTexto]}>{item.sentido === "ingreso" ? "Registrar cobro" : "Registrar pago"}</Text>
             </Pressable>
           ) : null}
           <Animated.View
@@ -693,8 +707,11 @@ function Fila({
                   </View>
                   <Text style={[tipo.numero, estilos.monto]}>{formatoMoneda(item.monto, item.moneda)}</Text>
                 </View>
-                <View style={estilos.pildora}>
-                  <Text style={[tipo.semi, estilos.pildoraTexto]}>{textoPlazo(item.fechaVencimiento, hoy)}</Text>
+                <View style={estilos.etiquetas}>
+                  <EtiquetaOperacion operacion={item.tipoOperacion} />
+                  <View style={estilos.pildora}>
+                    <Text style={[tipo.semi, estilos.pildoraTexto]}>{textoPlazo(item.fechaVencimiento, hoy)}</Text>
+                  </View>
                 </View>
               </View>
             </Pressable>
@@ -706,6 +723,7 @@ function Fila({
 }
 
 const estilos = StyleSheet.create({
+  etiquetas: { flexDirection: "row", gap: 6, flexWrap: "wrap", alignItems: "center" },
   lienzo: {
     paddingTop: 0,
     paddingHorizontal: 0,

@@ -22,7 +22,9 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { evaluarCaracteristicas } from "../domain/caracteristicas";
 import { MAXIMO_CUOTAS } from "../domain/cuotas";
 import { hoyISO } from "../domain/fechas";
-import { diferenciaCuotasYaPagadas } from "../domain/planCuotas";
+import { alquilerDe, ErrorFicha, type EntradaFicha } from "../domain/alquileres";
+import { alquilerInicial, FichaAlquiler, validarAlquiler } from "../components/FichaAlquiler";
+import { ElegirOperacion } from "../components/Operacion";
 import {
   ETIQUETA_ESTADO_PROPIEDAD,
   ETIQUETA_INMUEBLE,
@@ -63,7 +65,8 @@ type Formulario = {
   titulo: string;
   direccion: string;
   tipoInmueble?: TipoInmueble;
-  tipoOperacion: Propiedad["tipoOperacion"];
+  tipoOperacion?: Propiedad["tipoOperacion"];
+  contraparte: string;
   estadoPropiedad: Propiedad["estadoPropiedad"];
   moneda: Propiedad["moneda"];
   precio: string;
@@ -134,12 +137,12 @@ function precioEnVivo(precio: string, moneda: Propiedad["moneda"]): string {
   return texto ? `${moneda} ${texto}` : "Sin precio";
 }
 
-function formularioInicial(propiedad?: Propiedad): Formulario {
+function formularioInicial(propiedad?: Propiedad, contraparte = ""): Formulario {
   if (!propiedad) {
     return {
       titulo: "",
       direccion: "",
-      tipoOperacion: "compra",
+      contraparte: "",
       estadoPropiedad: "en_financiacion",
       moneda: "ARS",
       precio: "",
@@ -163,6 +166,7 @@ function formularioInicial(propiedad?: Propiedad): Formulario {
     direccion: propiedad.direccion,
     tipoInmueble: propiedad.tipoInmueble,
     tipoOperacion: propiedad.tipoOperacion,
+    contraparte,
     estadoPropiedad: propiedad.estadoPropiedad,
     moneda: propiedad.moneda,
     precio: montoAInput(propiedad.precioTotal),
@@ -183,10 +187,16 @@ function formularioInicial(propiedad?: Propiedad): Formulario {
 }
 
 export function PropiedadFormScreen({ navigation, route }: Props) {
-  const { datos, agregarPropiedad, actualizarPropiedad, eliminarPropiedad } = useDatos();
+  const { datos, guardarPropiedad, eliminarPropiedad } = useDatos();
   const id = route.params?.id;
   const existente = id ? datos.propiedades.find((item) => item.id === id) : undefined;
-  const [form, setForm] = useState<Formulario>(() => formularioInicial(existente));
+  const [form, setForm] = useState<Formulario>(() =>
+    formularioInicial(existente, datos.personas.find((p) => p.id === existente?.contraparteId)?.nombre));
+  const [alquiler, setAlquiler] = useState(() => alquilerInicial(datos, existente));
+  const compraConAlquiler = existente?.tipoOperacion === "compra" && Boolean(alquilerDe(datos, existente));
+  const [conservarCompra, setConservarCompra] = useState(compraConAlquiler);
+  const [validar, setValidar] = useState(false);
+  const esAlquiler = form.tipoOperacion === "alquiler";
   const [fotoGuardada, setFotoGuardada] = useState<string | undefined>(
     esFotoGuardada(existente?.foto) ? existente.foto : undefined,
   );
@@ -239,9 +249,41 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
   }
 
   async function guardar() {
+    if (!form.tipoOperacion || guardando) return;
     const siguientes: Errores = {};
     if (!form.titulo.trim()) siguientes.titulo = "Ingresá un título.";
     if (!form.direccion.trim()) siguientes.direccion = "Ingresá la dirección.";
+    if (esAlquiler) {
+      setValidar(true);
+      const { resultado } = validarAlquiler(alquiler);
+      if (!resultado || Object.keys(siguientes).length) {
+        setErrores(siguientes);
+        Alert.alert("Revisá el alquiler", "Completá los campos marcados antes de guardar.");
+        return;
+      }
+      await persistir({
+        id,
+        conservarCompra,
+        persona: resultado.persona,
+        alquiler: resultado.alquiler,
+        propiedad: {
+          ...existente,
+          titulo: form.titulo.trim(),
+          direccion: form.direccion.trim(),
+          tipoInmueble: form.tipoInmueble,
+          tipoOperacion: "alquiler",
+          estadoPropiedad: "alquilada",
+          moneda: alquiler.moneda,
+          precioTotal: existente?.precioTotal ?? 0,
+          entregaInicial: existente?.entregaInicial ?? 0,
+          esFinanciado: false,
+          fechaInicio: resultado.fechaInicio,
+          notas: form.notas.trim(),
+          contraparteId: undefined,
+        },
+      });
+      return;
+    }
     const precio = parseMonto(form.precio);
     if (precio == null || precio <= 0) siguientes.precio = "Ingresá el precio.";
     const entrega = parseMonto(form.entrega);
@@ -294,15 +336,10 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
       return;
     }
 
-    setGuardando(true);
-    let fotoCreada: string | undefined;
-    try {
-      let foto = fotoQuitada ? undefined : fotoGuardada;
-      if (fotoNuevaUri) {
-        fotoCreada = await copiarFoto(fotoNuevaUri);
-        foto = fotoCreada;
-      }
-      const entrada = {
+    await persistir({
+      id,
+      persona: form.contraparte.trim() ? { nombre: form.contraparte.trim() } : undefined,
+      propiedad: {
         titulo: form.titulo.trim(),
         direccion: form.direccion.trim(),
         tipoOperacion: form.tipoOperacion,
@@ -317,27 +354,30 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
         fechaInicio: fecha,
         notas: form.notas.trim(),
         ...caracteristicas.datos,
-        foto,
-      };
-      const ajuste = diferenciaCuotasYaPagadas({
-        propiedadId: existente?.id ?? "",
-        montoCuota: form.esFinanciado ? (montoCuota ?? 0) : 0,
-        pagadas: form.esFinanciado ? pagadas : 0,
-        pagos: datos.pagos,
-        fechaPago: hoyISO(),
-      });
-      if (existente) await actualizarPropiedad({ ...entrada, id: existente.id }, ajuste);
-      else await agregarPropiedad(entrada, ajuste.agregar);
+      },
+    });
+  }
+
+  async function persistir(entrada: EntradaFicha) {
+    setGuardando(true);
+    let fotoCreada: string | undefined;
+    try {
+      let foto = fotoQuitada ? undefined : fotoGuardada;
+      if (fotoNuevaUri) {
+        fotoCreada = await copiarFoto(fotoNuevaUri);
+        foto = fotoCreada;
+      }
+      await guardarPropiedad({ ...entrada, propiedad: { ...entrada.propiedad, foto } });
       if (fotoGuardada && fotoGuardada !== foto) borrarFoto(fotoGuardada);
       setFotoGuardada(foto);
       setFotoNuevaUri(null);
       setFotoQuitada(false);
       navigation.goBack();
-    } catch {
+    } catch (error) {
       if (fotoCreada) borrarFoto(fotoCreada);
       Alert.alert(
         "No se pudo guardar",
-        "La propiedad quedó como estaba. Si cambiaste la foto, la anterior sigue asociada.",
+        error instanceof ErrorFicha ? error.message : "La propiedad quedó como estaba. Si cambiaste la foto, la anterior sigue asociada.",
       );
     } finally {
       setGuardando(false);
@@ -387,10 +427,40 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
         >
           <Encabezado
             titulo={editando ? "Editar propiedad" : "Agregar propiedad"}
-            bajada={editando ? "Actualizá los datos del inmueble" : "Completá los datos del inmueble"}
+            bajada={!form.tipoOperacion ? "Elegí el tipo de operación" : editando ? "Actualizá los datos del inmueble" : "Completá los datos del inmueble"}
             onVolver={() => navigation.goBack()}
           />
-          <BarraObligatorios listos={avance.listos} total={avance.total} />
+          {form.tipoOperacion ? <>
+          <ChipsFicha
+            etiqueta="Operación"
+            valor={form.tipoOperacion}
+            opciones={TIPOS_OPERACION.map((valor) => ({ valor, etiqueta: ETIQUETA_OPERACION[valor] }))}
+            onChange={(valor) => {
+              setCampo("tipoOperacion", valor);
+              setErrores({});
+              setValidar(false);
+            }}
+          />
+          {esAlquiler && existente?.tipoOperacion === "compra" && !compraConAlquiler ? (
+            <TarjetaFicha titulo="Compra existente">
+              <InterruptorFicha
+                etiqueta="Conservar compra en paralelo"
+                valor={conservarCompra}
+                onChange={setConservarCompra}
+                detalle={conservarCompra
+                  ? "La compra sigue a pagar. El alquiler se cobra aparte, con su propia moneda."
+                  : "Se corrige la compra a alquiler. Los pagos pasan al alquiler por número de cuota."}
+              />
+            </TarjetaFicha>
+          ) : null}
+          {esAlquiler ? (
+            existente?.tipoOperacion === "venta" || compraConAlquiler ? (
+              <Text style={[tipo.texto, estilos.bajada]}>
+                {compraConAlquiler ? "Estás editando el alquiler. La compra se conserva."
+                  : "El alquiler reemplaza la venta. Los pagos se conservan por número de cuota."}
+              </Text>
+            ) : null
+          ) : <BarraObligatorios listos={avance.listos} total={avance.total} />}
 
           <Seccion indice={0} preparado={definido} reducir={reducir}>
           <TarjetaFicha titulo="Foto">
@@ -405,7 +475,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
                     {direccionViva || "Sin dirección"}
                   </Text>
                   <Text style={[tipo.semi, estilos.vistaMeta]} numberOfLines={2}>
-                    {form.tipoInmueble ? ETIQUETA_INMUEBLE[form.tipoInmueble] : "Sin tipo"} · {precioEnVivo(form.precio, form.moneda)}
+                    {form.tipoInmueble ? ETIQUETA_INMUEBLE[form.tipoInmueble] : "Sin tipo"} · {esAlquiler
+                      ? `${precioEnVivo(alquiler.mensual, alquiler.moneda)} / mes`
+                      : precioEnVivo(form.precio, form.moneda)}
                   </Text>
                 </View>
               }
@@ -443,11 +515,13 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               opciones={TIPOS_INMUEBLE.map((valor) => ({ valor, etiqueta: ETIQUETA_INMUEBLE[valor] }))}
               onChange={(valor) => setCampo("tipoInmueble", valor)}
             />
-            <ChipsFicha
-              etiqueta="Operación"
-              valor={form.tipoOperacion}
-              opciones={TIPOS_OPERACION.map((valor) => ({ valor, etiqueta: ETIQUETA_OPERACION[valor] }))}
-              onChange={(valor) => setCampo("tipoOperacion", valor)}
+            {!esAlquiler ? <>
+            <CampoFicha
+              etiqueta={form.tipoOperacion === "compra" ? "Vendedor" : "Comprador"}
+              icono="person-outline"
+              valor={form.contraparte}
+              onChange={(valor) => setCampo("contraparte", valor)}
+              placeholder="Nombre y apellido"
             />
             <ChipsFicha
               etiqueta="Estado"
@@ -455,8 +529,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               opciones={ESTADOS_PROPIEDAD.map((valor) => ({ valor, etiqueta: ETIQUETA_ESTADO_PROPIEDAD[valor] }))}
               onChange={(valor) => setCampo("estadoPropiedad", valor)}
             />
+            </> : null}
             <CampoFicha
-              etiqueta="Notas"
+              etiqueta={esAlquiler ? "Observaciones" : "Notas"}
               icono="document-text-outline"
               valor={form.notas}
               onChange={(valor) => setCampo("notas", valor)}
@@ -466,6 +541,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
           </TarjetaFicha>
           </Seccion>
 
+          {esAlquiler ? (
+            <FichaAlquiler campos={alquiler} onChange={setAlquiler} validar={validar} />
+          ) : <>
           <Seccion indice={2} preparado={definido} reducir={reducir}>
           <TarjetaFicha titulo="Características">
             <Text style={[tipo.texto, estilos.opcional]}>Todas opcionales.</Text>
@@ -607,6 +685,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
             />
           </TarjetaFicha>
           </Seccion>
+          </>}
+          </> : <ElegirOperacion onChange={(valor) => setCampo("tipoOperacion", valor)} />}
           {existente ? (
             <ZonaCuidado
               onPress={() => {
@@ -617,16 +697,16 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
           ) : null}
         </ScrollView>
 
-        <SafeAreaView edges={["bottom"]} style={estilos.pie}>
+        {form.tipoOperacion ? <SafeAreaView edges={["bottom"]} style={estilos.pie}>
           <Pressable
             accessibilityRole="button"
             disabled={guardando}
             onPress={() => void guardar()}
             style={({ pressed }) => [estilos.guardar, (pressed || guardando) && estilos.guardarApagado]}
           >
-            <Text style={[tipo.boton, estilos.guardarTexto]}>{guardando ? "Guardando…" : "Guardar propiedad"}</Text>
+            <Text style={[tipo.boton, estilos.guardarTexto]}>{guardando ? "Guardando…" : esAlquiler ? "Guardar alquiler" : "Guardar propiedad"}</Text>
           </Pressable>
-        </SafeAreaView>
+        </SafeAreaView> : null}
       </KeyboardAvoidingView>
       </SafeAreaView>
       {existente ? (

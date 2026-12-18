@@ -27,13 +27,14 @@ import {
   ETIQUETA_OPERACION,
 } from "../domain/format";
 import { diasEntre } from "../domain/fechas";
-import type { CuotaProgramada } from "../domain/cuotas";
+import type { CuotaOperacion } from "../domain/contratos";
+import { alquilerDe } from "../domain/alquileres";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
 import { uriDeFoto } from "../storage/fotos";
 import { tipo } from "../theme/tema";
-import type { EstadoCuenta, Moneda, Propiedad } from "../types/models";
+import type { EstadoCuenta, Propiedad } from "../types/models";
 import type { RootStackParamList } from "../navigation/types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PropiedadDetalle">;
@@ -79,15 +80,15 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const [confirmar, setConfirmar] = useState(false);
   const [borrando, setBorrando] = useState(false);
   const [falloBorrado, setFalloBorrado] = useState(false);
-  const pagadasPrevias = useRef<Set<number> | null>(null);
-  const [recienPagadas, setRecienPagadas] = useState<number[]>([]);
+  const pagadasPrevias = useRef<Set<string> | null>(null);
+  const [recienPagadas, setRecienPagadas] = useState<string[]>([]);
   const firmaPagadas = resumen?.cuotas
     .filter((cuota) => cuota.pagada)
-    .map((cuota) => cuota.numero)
+    .map((cuota) => cuota.cuotaId ?? String(cuota.numero))
     .join(",") ?? "";
 
   useEffect(() => {
-    const actuales = new Set(firmaPagadas ? firmaPagadas.split(",").map(Number) : []);
+    const actuales = new Set(firmaPagadas ? firmaPagadas.split(",") : []);
     const anteriores = pagadasPrevias.current;
     pagadasPrevias.current = actuales;
     if (!anteriores) return;
@@ -119,7 +120,12 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const pagos = datos.pagos
     .filter((item) => item.propiedadId === propiedad.id)
     .sort((a, b) => b.fechaPago.localeCompare(a.fechaPago));
-  const impagas = resumen.cuotas.filter((cuota) => !cuota.pagada);
+  const alquiler = alquilerDe(datos, propiedad);
+  const inquilino = datos.personas.find((p) => p.id === alquiler?.personaId);
+  const persona = datos.personas.find((p) => p.id === propiedad.contraparteId);
+  const porCuota = new Map(resumen.cuotas.map((cuota) => [cuota.cuotaId, cuota]));
+  const impagas = resumen.cuotas.filter((cuota) => !cuota.pagada)
+    .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
   const cuotasVisibles = verCuotas ? resumen.cuotas : impagas.slice(0, 6);
   const pagosVisibles = verPagos ? pagos : pagos.slice(0, 6);
   const fotoUri = uriDeFoto(propiedad.foto);
@@ -180,6 +186,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           <View style={estilos.pildoras}>
             {propiedad.tipoInmueble ? <Pildora texto={ETIQUETA_INMUEBLE[propiedad.tipoInmueble]} /> : null}
             <Pildora texto={ETIQUETA_OPERACION[propiedad.tipoOperacion]} />
+            {alquiler && propiedad.tipoOperacion !== "alquiler" ? <Pildora texto="Alquiler" /> : null}
             <Pildora texto={propiedad.moneda} />
             <Pildora texto={ETIQUETA_ESTADO_PROPIEDAD[propiedad.estadoPropiedad]} />
             <Pildora texto={ETIQUETA_ESTADO_CUENTA[resumen.estado]} cuenta={resumen.estado} />
@@ -196,9 +203,26 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           />
         ) : null}
 
+        {alquiler ? (
+          <View style={estilos.tarjeta}>
+            <Text style={[tipo.semi, estilos.seccion]}>Alquiler</Text>
+            <Linea etiqueta="Inquilino" valor={inquilino?.nombre ?? "—"} />
+            <Linea etiqueta="Monto mensual" valor={formatoMoneda(alquiler.montoMensual, alquiler.moneda)} />
+            <Linea etiqueta="Vencimiento" valor={`Día ${alquiler.diaVencimiento}`} />
+            <Linea etiqueta="Inicio" valor={formatoFecha(alquiler.fechaInicio)} />
+            <Linea etiqueta="Fin" valor={alquiler.fechaFin ? formatoFecha(alquiler.fechaFin) : "Sin fecha de fin"} />
+            {alquiler.depositoGarantia != null ? (
+              <Linea etiqueta="Depósito" valor={formatoMoneda(alquiler.depositoGarantia, alquiler.moneda)} />
+            ) : null}
+            <Linea etiqueta="Ajuste" valor={alquiler.ajusteCadaMeses ? `Cada ${alquiler.ajusteCadaMeses} meses` : "Sin ajuste"} ultima />
+          </View>
+        ) : null}
         <View style={estilos.tarjeta}>
-          <Linea etiqueta="Precio" valor={formatoMoneda(propiedad.precioTotal, propiedad.moneda)} />
-          <Linea etiqueta="Entrega inicial" valor={formatoMoneda(propiedad.entregaInicial, propiedad.moneda)} />
+          {propiedad.tipoOperacion !== "alquiler" ? <>
+            {persona ? <Linea etiqueta={propiedad.tipoOperacion === "compra" ? "Vendedor" : "Comprador"} valor={persona.nombre} /> : null}
+            <Linea etiqueta="Precio" valor={formatoMoneda(propiedad.precioTotal, propiedad.moneda)} />
+            <Linea etiqueta="Entrega inicial" valor={formatoMoneda(propiedad.entregaInicial, propiedad.moneda)} />
+          </> : null}
           {propiedad.esFinanciado && resumen.cuotasTotales > 0 ? (
             <Linea etiqueta="Saldo de cuotas" valor={formatoMoneda(resumen.saldoCuotas, propiedad.moneda)} />
           ) : null}
@@ -212,7 +236,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           </View>
         ) : null}
 
-        {propiedad.esFinanciado ? (
+        {propiedad.esFinanciado || resumen.cuotasTotales > 0 ? (
           <View style={estilos.tarjeta}>
             <Text style={[tipo.semi, estilos.seccion]}>Cuotas</Text>
             {resumen.cuotasTotales === 0 ? (
@@ -222,15 +246,15 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
             ) : (
               cuotasVisibles.map((cuota) => (
                 <FilaCuota
-                  key={cuota.numero}
+                  key={cuota.cuotaId ?? cuota.numero}
                   cuota={cuota}
-                  moneda={propiedad.moneda}
                   hoy={cartera.hoy}
-                  animar={definido && !reducir && recienPagadas.includes(cuota.numero)}
+                  animar={definido && !reducir && recienPagadas.includes(cuota.cuotaId ?? String(cuota.numero))}
                   onPagar={() =>
                     navigation.navigate("PagoForm", {
                       propiedadId: propiedad.id,
                       tipo: "cuota",
+                      contratoId: cuota.contratoId,
                       numeroCuota: cuota.numero,
                     })
                   }
@@ -278,7 +302,9 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
               <View key={pago.id} style={estilos.item}>
                 <View style={estilos.flex}>
                   <Text style={[tipo.negrita, estilos.itemTitulo]}>
-                    {pago.tipo === "cuota" ? `Cuota ${pago.numeroCuota ?? "—"}` : "Impuesto"} · {pago.medioPago}
+                    {pago.tipo === "cuota"
+                      ? `${ETIQUETA_OPERACION[porCuota.get(pago.cuotaId)?.tipoOperacion ?? propiedad.tipoOperacion]} · Cuota ${pago.numeroCuota ?? "—"}`
+                      : "Impuesto"} · {pago.medioPago}
                   </Text>
                   <Text style={[tipo.texto, estilos.suave]}>
                     {formatoFecha(pago.fechaPago)}
@@ -286,7 +312,9 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
                   </Text>
                 </View>
                 <View style={estilos.lado}>
-                  <Text style={[tipo.numero, estilos.itemMonto]}>{formatoMoneda(pago.monto, propiedad.moneda)}</Text>
+                  <Text style={[tipo.numero, estilos.itemMonto]}>
+                    {formatoMoneda(pago.monto, pago.cuotaId ? porCuota.get(pago.cuotaId)?.moneda ?? propiedad.moneda : propiedad.moneda)}
+                  </Text>
                   <Pressable
                     onPress={() =>
                       Alert.alert("Eliminar pago", "Si era un impuesto, vuelve a figurar como impago.", [
@@ -329,7 +357,9 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           onPress={() => navigation.navigate("PagoForm", { propiedadId: propiedad.id })}
           style={estilos.botonPago}
         >
-          <Text style={[tipo.boton, estilos.botonPagoTexto]}>Registrar pago</Text>
+          <Text style={[tipo.boton, estilos.botonPagoTexto]}>
+            {propiedad.tipoOperacion === "compra" ? (alquiler ? "Pago o cobro" : "Registrar pago") : "Registrar cobro"}
+          </Text>
         </Pressable>
       </View>
 
@@ -414,19 +444,18 @@ function Linea({ etiqueta, valor, ultima = false }: { etiqueta: string; valor: s
 
 function FilaCuota({
   cuota,
-  moneda,
   hoy,
   animar,
   onPagar,
 }: {
-  cuota: CuotaProgramada;
-  moneda: Moneda;
+  cuota: CuotaOperacion;
   hoy: string;
   animar: boolean;
   onPagar: () => void;
 }) {
   const opacidad = useRef(new Animated.Value(1)).current;
   const subida = useRef(new Animated.Value(0)).current;
+  const { moneda } = cuota;
   const atraso = !cuota.pagada && diasEntre(hoy, cuota.fechaVencimiento) < 0;
   const estado = cuota.pagada ? "Paga" : atraso ? "Atrasada" : "Por vencer";
 
@@ -445,7 +474,7 @@ function FilaCuota({
   return (
     <Animated.View style={[estilos.item, { opacity: opacidad, transform: [{ translateY: subida }] }]}>
       <View style={estilos.flex}>
-        <Text style={[tipo.negrita, estilos.itemTitulo]}>Cuota {cuota.numero}</Text>
+        <Text style={[tipo.negrita, estilos.itemTitulo]}>{ETIQUETA_OPERACION[cuota.tipoOperacion]} · Cuota {cuota.numero}</Text>
         <Text style={[tipo.semi, estilos.estadoCuota, atraso && estilos.estadoAtrasada, cuota.pagada && estilos.estadoPaga]}>
           {estado}
         </Text>
@@ -460,7 +489,7 @@ function FilaCuota({
         </Text>
         {!cuota.pagada ? (
           <Pressable onPress={onPagar}>
-            <Text style={[tipo.negrita, estilos.link]}>Pagar</Text>
+            <Text style={[tipo.negrita, estilos.link]}>{cuota.tipoOperacion === "compra" ? "Pagar" : "Cobrar"}</Text>
           </Pressable>
         ) : null}
       </View>

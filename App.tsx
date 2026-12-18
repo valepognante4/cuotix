@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   PlusJakartaSans_400Regular,
   PlusJakartaSans_600SemiBold,
@@ -6,24 +6,68 @@ import {
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
-import { Animated, Image, StyleSheet, View } from "react-native";
+import * as SplashScreen from "expo-splash-screen";
+import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { CasaCargando } from "./src/components/CasaCargando";
-import { Cargando } from "./src/components/piezas";
+import { SplashCuotix } from "./src/components/LogoCuotix";
 import { AuthProvider, useAuth } from "./src/context/AuthContext";
 import { DatosProvider, useDatos } from "./src/context/DatosContext";
 import { Navegacion } from "./src/navigation/Navegacion";
 import { BloqueoScreen } from "./src/screens/BloqueoScreen";
 import { ConfigurarClaveScreen } from "./src/screens/ConfigurarClaveScreen";
-import { colores, definirTipografia, familia, formulario } from "./src/theme/tema";
+import { colores, definirTipografia, familia } from "./src/theme/tema";
+import { LOGO_FONDO } from "./src/ui/logoCuotix";
 import { marcarAperturaLista } from "./src/ui/apertura";
 
-const logo = require("./assets/icon.png");
-let aperturaMostrada = false;
+try {
+  SplashScreen.setOptions({ fade: false, duration: 0 });
+} catch {
+  /* nativo aún no listo */
+}
+
+function useMovimiento() {
+  const [reducir, setReducir] = useState(false);
+  const [definido, setDefinido] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((valor) => {
+        if (!vigente) return;
+        setReducir(valor);
+        setDefinido(true);
+      })
+      .catch(() => {
+        if (vigente) setDefinido(true);
+      });
+    const suscripcion = AccessibilityInfo.addEventListener("reduceMotionChanged", setReducir);
+    return () => {
+      vigente = false;
+      suscripcion.remove();
+    };
+  }, []);
+
+  return { reducir, definido };
+}
 
 function Puerta() {
+
+  useEffect(() => {
+    if (!__DEV__) return;
+    try {
+      // Evita que el engranaje de desarrollo tape botones en Expo Go / dev client.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const DevMenu = require("expo-dev-menu");
+      DevMenu.setToolsButtonVisible?.(false);
+    } catch {
+      /* sin menú de desarrollo */
+    }
+  }, []);
+
   const auth = useAuth();
   const datos = useDatos();
+  const { reducir, definido } = useMovimiento();
   const [fuentesListas, errorFuentes] = useFonts({
     [familia.titulo]: PlusJakartaSans_700Bold,
     [familia.texto]: PlusJakartaSans_400Regular,
@@ -32,66 +76,34 @@ function Puerta() {
   const fuentesDefinidas = fuentesListas || errorFuentes != null;
   definirTipografia(fuentesListas && errorFuentes == null);
   const oscuro = !auth.listo || !auth.claveConfigurada || !auth.desbloqueado;
-  const listoParaApp = auth.listo && auth.claveConfigurada && auth.desbloqueado && !datos.cargando && fuentesDefinidas;
-  const [verApertura, setVerApertura] = useState(false);
-  const cerrarApertura = useCallback(() => {
-    setVerApertura(false);
+  const recursosListos = fuentesDefinidas && auth.listo && !datos.cargando;
+  const jugarSplash = recursosListos && definido;
+  const [verSplash, setVerSplash] = useState(true);
+
+  useEffect(() => {
+    if (!jugarSplash) return;
+    void SplashScreen.hideAsync();
+  }, [jugarSplash]);
+
+  const cerrarSplash = useCallback(() => {
+    setVerSplash(false);
     marcarAperturaLista();
   }, []);
 
-  useEffect(() => {
-    if (!listoParaApp) return;
-    if (aperturaMostrada) {
-      marcarAperturaLista();
-      return;
-    }
-    aperturaMostrada = true;
-    setVerApertura(true);
-  }, [listoParaApp]);
-
-  let contenido = <Cargando />;
-  if (!fuentesDefinidas) contenido = auth.listo && auth.desbloqueado ? <CasaCargando /> : <Cargando />;
-  else if (auth.listo && !auth.claveConfigurada) contenido = <ConfigurarClaveScreen />;
-  else if (auth.listo && auth.claveConfigurada && !auth.desbloqueado) contenido = <BloqueoScreen />;
-  else if (auth.listo && auth.desbloqueado && datos.cargando) contenido = <CasaCargando />;
-  else if (auth.listo && auth.desbloqueado) contenido = <Navegacion />;
+  let contenido = <View style={estilos.espera} />;
+  if (!verSplash) {
+    if (auth.listo && !auth.claveConfigurada) contenido = <ConfigurarClaveScreen />;
+    else if (auth.listo && auth.claveConfigurada && !auth.desbloqueado) contenido = <BloqueoScreen />;
+    else if (auth.listo && auth.desbloqueado && datos.cargando) contenido = <CasaCargando />;
+    else if (auth.listo && auth.desbloqueado) contenido = <Navegacion />;
+  }
 
   return (
-    <View style={[estilos.base, { backgroundColor: oscuro ? colores.bloqueo : colores.fondo }]}>
-      <StatusBar style={verApertura ? "dark" : oscuro ? "light" : "dark"} />
+    <View style={[estilos.base, { backgroundColor: verSplash || oscuro ? LOGO_FONDO : colores.fondo }]}>
+      <StatusBar style={verSplash || oscuro ? "light" : "dark"} />
       {contenido}
-      {verApertura ? <Apertura onFin={cerrarApertura} /> : null}
+      {verSplash ? <SplashCuotix jugar={jugarSplash} reducir={reducir} onFin={cerrarSplash} /> : null}
     </View>
-  );
-}
-
-function Apertura({ onFin }: { onFin: () => void }) {
-  const opacidad = useRef(new Animated.Value(0)).current;
-  const escala = useRef(new Animated.Value(0.92)).current;
-  const velo = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    let vigente = true;
-    Animated.parallel([
-      Animated.timing(opacidad, { toValue: 1, duration: 320, useNativeDriver: true }),
-      Animated.timing(escala, { toValue: 1, duration: 420, useNativeDriver: true }),
-    ]).start(() => {
-      Animated.timing(velo, { toValue: 0, duration: 260, useNativeDriver: true }).start(() => {
-        if (vigente) onFin();
-      });
-    });
-    return () => {
-      vigente = false;
-    };
-  }, [escala, onFin, opacidad, velo]);
-
-  return (
-    <Animated.View style={[estilos.apertura, { opacity: velo }]}>
-      <StatusBar style="dark" />
-      <Animated.View style={{ opacity: opacidad, transform: [{ scale: escala }] }}>
-        <Image source={logo} style={estilos.logo} />
-      </Animated.View>
-    </Animated.View>
   );
 }
 
@@ -109,15 +121,5 @@ export default function App() {
 
 const estilos = StyleSheet.create({
   base: { flex: 1 },
-  apertura: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: formulario.fondo,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  logo: {
-    width: 128,
-    height: 128,
-    borderRadius: 28,
-  },
+  espera: { flex: 1, backgroundColor: LOGO_FONDO },
 });

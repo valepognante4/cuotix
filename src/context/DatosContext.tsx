@@ -1,19 +1,26 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { randomUUID } from "expo-crypto";
+import { aplicarFicha, renovarAlquileres, type EntradaFicha } from "../domain/alquileres";
+import {
+  recortePropiedad,
+  restaurarPropiedad,
+  sinPropiedad,
+  verificarCobro,
+  type BajaPropiedad,
+} from "../domain/contratos";
+import { hoyISO } from "../domain/fechas";
 import { borrarFoto, borrarCarpetaFotos } from "../storage/fotos";
 import { borrarDatos, cargarDatos, guardarDatos } from "../storage/repositorio";
-import { BASE_VACIA, type BaseDatos, type Impuesto, type Pago, type Propiedad } from "../types/models";
+import { BASE_VACIA, type BaseDatos, type Impuesto, type Pago } from "../types/models";
 
 type DatosContextValue = {
   datos: BaseDatos;
   cargando: boolean;
   errorCarga: string | null;
-  agregarPropiedad: (entrada: Omit<Propiedad, "id">, pagos?: Omit<Pago, "id">[]) => Promise<string>;
-  actualizarPropiedad: (
-    propiedad: Propiedad,
-    ajustePagos?: { agregar: Omit<Pago, "id">[]; quitarIds: string[] },
-  ) => Promise<void>;
+  guardarPropiedad: (entrada: EntradaFicha) => Promise<void>;
   eliminarPropiedad: (id: string) => Promise<void>;
+  deshacerBaja: () => Promise<boolean>;
+  confirmarBajaPendiente: () => void;
   agregarImpuesto: (entrada: Omit<Impuesto, "id" | "pagado">) => Promise<string>;
   actualizarImpuesto: (entrada: Omit<Impuesto, "pagado">) => Promise<void>;
   eliminarImpuesto: (id: string) => Promise<void>;
@@ -29,26 +36,30 @@ export function DatosProvider({ children }: { children: ReactNode }) {
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const datosRef = useRef<BaseDatos>(BASE_VACIA);
+  const lecturaCompleta = useRef(false);
+  const escrituras = useRef(Promise.resolve());
   const generacion = useRef(0);
+  const bajaPendiente = useRef<BajaPropiedad | null>(null);
 
-  const aplicar = useCallback(async (siguiente: BaseDatos) => {
-    datosRef.current = siguiente;
-    setDatos(siguiente);
-    await guardarDatos(siguiente);
+  const mutar = useCallback(async (cambio: (prev: BaseDatos) => BaseDatos) => {
+    if (!lecturaCompleta.current) throw new Error("No se puede guardar sin leer los datos anteriores.");
+    // Cada cambio parte del último guardado exitoso, incluso si llegan dos juntos.
+    const escritura = escrituras.current.then(async () => {
+      const siguiente = cambio(renovarAlquileres(datosRef.current, hoyISO()));
+      await guardarDatos(siguiente);
+      datosRef.current = siguiente;
+      setDatos(siguiente);
+    });
+    escrituras.current = escritura.catch(() => undefined);
+    return escritura;
   }, []);
-
-  const mutar = useCallback(
-    async (cambio: (prev: BaseDatos) => BaseDatos) => {
-      await aplicar(cambio(datosRef.current));
-    },
-    [aplicar],
-  );
 
   useEffect(() => {
     const gen = generacion.current;
     cargarDatos()
       .then((cargados) => {
         if (gen !== generacion.current) return;
+        lecturaCompleta.current = true;
         datosRef.current = cargados;
         setDatos(cargados);
         setErrorCarga(null);
@@ -62,57 +73,35 @@ export function DatosProvider({ children }: { children: ReactNode }) {
       });
   }, []);
 
-  const agregarPropiedad = useCallback(
-    async (entrada: Omit<Propiedad, "id">, pagos: Omit<Pago, "id">[] = []) => {
-      const id = randomUUID();
-      const pagosNuevos = pagos.map((entradaPago) => ({
-        ...entradaPago,
-        id: randomUUID(),
-        propiedadId: id,
-      }));
-      await mutar((prev) => ({
-        ...prev,
-        propiedades: [{ ...entrada, id }, ...prev.propiedades],
-        pagos: [...pagosNuevos, ...prev.pagos],
-      }));
-      return id;
-    },
+  const guardarPropiedad = useCallback(
+    (entrada: EntradaFicha) => mutar((prev) => aplicarFicha(prev, entrada, hoyISO(), randomUUID)),
     [mutar],
   );
 
-  const actualizarPropiedad = useCallback(
-    async (propiedad: Propiedad, ajustePagos?: { agregar: Omit<Pago, "id">[]; quitarIds: string[] }) => {
-      const quitar = new Set(ajustePagos?.quitarIds ?? []);
-      const agregar = (ajustePagos?.agregar ?? []).map((entradaPago) => ({
-        ...entradaPago,
-        id: randomUUID(),
-        propiedadId: propiedad.id,
-      }));
-      await mutar((prev) => ({
-        ...prev,
-        propiedades: prev.propiedades.map((item) => (item.id === propiedad.id ? propiedad : item)),
-        pagos: [
-          ...agregar,
-          ...prev.pagos.filter((pago) => !(quitar.has(pago.id) && pago.propiedadId === propiedad.id)),
-        ],
-      }));
-    },
-    [mutar],
-  );
+  const confirmarBajaPendiente = useCallback(() => {
+    const baja = bajaPendiente.current;
+    if (!baja) return;
+    bajaPendiente.current = null;
+    borrarFoto(baja.propiedad.foto);
+  }, []);
 
   const eliminarPropiedad = useCallback(async (id: string) => {
-    const prev = datosRef.current;
-    const foto = prev.propiedades.find((item) => item.id === id)?.foto;
-    const siguiente: BaseDatos = {
-      propiedades: prev.propiedades.filter((item) => item.id !== id),
-      impuestos: prev.impuestos.filter((item) => item.propiedadId !== id),
-      pagos: prev.pagos.filter((item) => item.propiedadId !== id),
-    };
-    await guardarDatos(siguiente);
-    datosRef.current = siguiente;
-    setDatos(siguiente);
-    borrarFoto(foto);
-  }, []);
+    confirmarBajaPendiente();
+    let baja: BajaPropiedad | null = null;
+    await mutar((prev) => {
+      baja = recortePropiedad(prev, id);
+      return baja ? sinPropiedad(prev, id) : prev;
+    });
+    bajaPendiente.current = baja;
+  }, [confirmarBajaPendiente, mutar]);
+
+  const deshacerBaja = useCallback(async () => {
+    const baja = bajaPendiente.current;
+    if (!baja) return false;
+    bajaPendiente.current = null;
+    await mutar((prev) => restaurarPropiedad(prev, baja));
+    return true;
+  }, [mutar]);
 
   const agregarImpuesto = useCallback(
     async (entrada: Omit<Impuesto, "id" | "pagado">) => {
@@ -152,16 +141,19 @@ export function DatosProvider({ children }: { children: ReactNode }) {
   const registrarPago = useCallback(
     async (entrada: Omit<Pago, "id">) => {
       const pago: Pago = { ...entrada, id: randomUUID() };
-      await mutar((prev) => ({
-        ...prev,
-        pagos: [pago, ...prev.pagos],
-        impuestos:
-          pago.tipo === "impuesto" && pago.impuestoId
-            ? prev.impuestos.map((item) =>
-                item.id === pago.impuestoId ? { ...item, pagado: true } : item,
-              )
-            : prev.impuestos,
-      }));
+      await mutar((prev) => {
+        verificarCobro(prev, pago);
+        return {
+          ...prev,
+          pagos: [pago, ...prev.pagos],
+          impuestos:
+            pago.tipo === "impuesto" && pago.impuestoId
+              ? prev.impuestos.map((item) =>
+                  item.id === pago.impuestoId ? { ...item, pagado: true } : item,
+                )
+              : prev.impuestos,
+        };
+      });
     },
     [mutar],
   );
@@ -191,11 +183,15 @@ export function DatosProvider({ children }: { children: ReactNode }) {
 
   const vaciar = useCallback(async () => {
     generacion.current += 1;
+    lecturaCompleta.current = false;
+    await escrituras.current;
+    bajaPendiente.current = null;
+    await borrarDatos();
+    lecturaCompleta.current = true;
     datosRef.current = BASE_VACIA;
     setDatos(BASE_VACIA);
     setCargando(false);
     setErrorCarga(null);
-    await borrarDatos();
     borrarCarpetaFotos();
   }, []);
 
@@ -204,9 +200,10 @@ export function DatosProvider({ children }: { children: ReactNode }) {
       datos,
       cargando,
       errorCarga,
-      agregarPropiedad,
-      actualizarPropiedad,
+      guardarPropiedad,
       eliminarPropiedad,
+      deshacerBaja,
+      confirmarBajaPendiente,
       agregarImpuesto,
       actualizarImpuesto,
       eliminarImpuesto,
@@ -218,9 +215,10 @@ export function DatosProvider({ children }: { children: ReactNode }) {
       datos,
       cargando,
       errorCarga,
-      agregarPropiedad,
-      actualizarPropiedad,
+      guardarPropiedad,
       eliminarPropiedad,
+      deshacerBaja,
+      confirmarBajaPendiente,
       agregarImpuesto,
       actualizarImpuesto,
       eliminarImpuesto,

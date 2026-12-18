@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { useAuth } from "../context/AuthContext";
 import { useDatos } from "../context/DatosContext";
+import { LogoCuotix } from "../components/LogoCuotix";
 import { PuntosClave, TecladoNumerico } from "../components/TecladoNumerico";
 import { FondoCasa } from "../components/FondoCasa";
-import { Marca } from "../components/piezas";
 import { colores, espacio, tipo } from "../theme/tema";
 
 export function BloqueoScreen() {
@@ -19,6 +19,27 @@ export function BloqueoScreen() {
   const [ahora, setAhora] = useState(() => Date.now());
   const enviando = useRef(false);
   const pidioBio = useRef(false);
+  const [sacudidas, setSacudidas] = useState(0);
+  const [reducir, setReducir] = useState(false);
+  const [definido, setDefinido] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((valor) => {
+        if (!vigente) return;
+        setReducir(valor);
+        setDefinido(true);
+      })
+      .catch(() => {
+        if (vigente) setDefinido(true);
+      });
+    const suscripcion = AccessibilityInfo.addEventListener("reduceMotionChanged", setReducir);
+    return () => {
+      vigente = false;
+      suscripcion.remove();
+    };
+  }, []);
 
   const restante = bloqueoHasta ? Math.max(0, Math.ceil((bloqueoHasta - ahora) / 1000)) : 0;
   const bloqueado = restante > 0;
@@ -48,6 +69,7 @@ export function BloqueoScreen() {
     const ok = await auth.desbloquearConClave(pin);
     if (ok) return;
     const proximo = fallos + 1;
+    setSacudidas((actual) => actual + 1);
     setClave("");
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => undefined);
     if (proximo >= 5) {
@@ -83,7 +105,12 @@ export function BloqueoScreen() {
       <FondoCasa />
       <SafeAreaView style={estilos.contenido} edges={["top", "bottom", "left", "right"]}>
       <View style={estilos.cabecera}>
-        <Marca />
+        <LogoCuotix
+          alto={96}
+          encender={definido && !reducir}
+          reducir={reducir || !definido}
+          sacudir={sacudidas}
+        />
         <Text style={[tipo.cartel, estilos.nombre]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
           Cuotix
         </Text>

@@ -28,6 +28,7 @@ export type RootStackParamList = {
   PagoForm: {
     propiedadId: string;
     tipo?: TipoPago;
+    contratoId?: string;
     numeroCuota?: number;
     impuestoId?: string;
   };

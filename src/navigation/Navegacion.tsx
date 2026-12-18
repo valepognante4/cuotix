@@ -241,7 +241,12 @@ export function Navegacion() {
         <Stack.Screen
           name="PagoForm"
           component={PagoFormScreen}
-          options={{ title: "Registrar pago", presentation: "modal" }}
+          options={{
+            headerShown: false,
+            presentation: "modal",
+            statusBarStyle: "light",
+            statusBarTranslucent: true,
+          }}
         />
       </Stack.Navigator>
     </NavigationContainer>

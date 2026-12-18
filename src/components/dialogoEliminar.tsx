@@ -50,7 +50,7 @@ export function DialogoEliminar({
         <View style={estilos.vidrio}>
           <Text style={[tipo.cartel, estilos.pregunta]}>¿Eliminar {titulo}?</Text>
           <Text style={[tipo.texto, estilos.aviso]}>
-            Se borran también sus cuotas, pagos, impuestos y foto. No se puede deshacer.
+            Se quitan también sus cuotas, pagos e impuestos. Durante unos segundos vas a poder deshacer.
           </Text>
           {fallo ? (
             <Text style={[tipo.texto, estilos.fallo]}>No se pudo eliminar. La propiedad sigue como estaba.</Text>

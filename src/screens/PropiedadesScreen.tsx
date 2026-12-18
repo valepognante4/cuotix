@@ -5,20 +5,23 @@ import { useFocusEffect } from "@react-navigation/native";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { alquilerDe } from "../domain/alquileres";
 import { ordenarPropiedades, type ResumenPropiedad } from "../domain/estadoCuenta";
-import { ETIQUETA_ESTADO_CUENTA } from "../domain/format";
+import { ETIQUETA_ESTADO_CUENTA, formatoFecha, formatoMoneda } from "../domain/format";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { PantallaBase } from "../components/PantallaBase";
+import { EtiquetaEstado, EtiquetaOperacion, FiltroOperacion, ICONO_OPERACION } from "../components/Operacion";
 import { uriDeFoto } from "../storage/fotos";
 import { ALTO_MENU } from "../ui/recorrido";
 import { composicion, tipo } from "../theme/tema";
-import { ESTADOS_CUENTA, type EstadoCuenta, type Propiedad } from "../types/models";
+import { ESTADOS_CUENTA, type EstadoCuenta, type Propiedad, type TipoOperacion } from "../types/models";
 import type { PropiedadesStackParamList, RootStackParamList } from "../navigation/types";
 
 const AMBAR = "#F2B35D";
 const TINTA_BOTON = "#2B211C";
 const SEPARACION = 6;
+const TOAST_MS = 4000;
 
 type Props = CompositeScreenProps<
   NativeStackScreenProps<PropiedadesStackParamList, "Lista">,
@@ -32,18 +35,43 @@ const VENTANAS: { id: Filtro; etiqueta: string }[] = [
 ];
 
 export function PropiedadesScreen({ navigation, route }: Props) {
-  const { datos } = useDatos();
+  const { datos, deshacerBaja, confirmarBajaPendiente } = useDatos();
   const cartera = useCartera();
   const insets = useSafeAreaInsets();
   const [filtro, setFiltro] = useState<Filtro>(route.params?.filtro ?? "todas");
-  const [aviso, setAviso] = useState<string | null>(null);
+  const [operacion, setOperacion] = useState<TipoOperacion | null>(null);
+  const [toast, setToast] = useState(false);
+  const [deshaciendo, setDeshaciendo] = useState(false);
   const [reducir, setReducir] = useState(false);
   const [definido, setDefinido] = useState(false);
   const entradaPanel = useRef(new Animated.Value(0)).current;
+  const toastOpacidad = useRef(new Animated.Value(0)).current;
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const desplazar = useMemo(
     () => entradaPanel.interpolate({ inputRange: [0, 1], outputRange: [340, 0] }),
     [entradaPanel],
   );
+
+  const cerrarToast = useCallback((confirmar = true) => {
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    }
+    setToast(false);
+    toastOpacidad.setValue(0);
+    if (confirmar) confirmarBajaPendiente();
+  }, [confirmarBajaPendiente, toastOpacidad]);
+
+  const mostrarToast = useCallback(() => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(true);
+    if (reducir) toastOpacidad.setValue(1);
+    else {
+      toastOpacidad.setValue(0);
+      Animated.timing(toastOpacidad, { toValue: 1, duration: 220, useNativeDriver: true }).start();
+    }
+    toastTimer.current = setTimeout(() => cerrarToast(true), TOAST_MS);
+  }, [cerrarToast, reducir, toastOpacidad]);
 
   useEffect(() => {
     let vigente = true;
@@ -84,11 +112,23 @@ export function PropiedadesScreen({ navigation, route }: Props) {
   useFocusEffect(
     useCallback(() => {
       setFiltro(route.params?.filtro ?? "todas");
-      if (!route.params?.aviso) return;
-      setAviso(route.params.aviso);
-      navigation.setParams({ aviso: undefined });
-    }, [navigation, route.params?.aviso, route.params?.filtro]),
+      return () => {
+        if (toastTimer.current) {
+          clearTimeout(toastTimer.current);
+          toastTimer.current = null;
+          confirmarBajaPendiente();
+          setToast(false);
+          toastOpacidad.setValue(0);
+        }
+      };
+    }, [confirmarBajaPendiente, route.params?.filtro, toastOpacidad]),
   );
+
+  useEffect(() => {
+    if (!route.params?.aviso) return;
+    navigation.setParams({ aviso: undefined });
+    mostrarToast();
+  }, [mostrarToast, navigation, route.params?.aviso]);
 
   function aplicarFiltro(siguiente: Filtro) {
     setFiltro(siguiente);
@@ -99,18 +139,41 @@ export function PropiedadesScreen({ navigation, route }: Props) {
     navigation.navigate("PropiedadForm", {});
   }
 
-  const ordenadas = ordenarPropiedades(datos.propiedades, cartera.porId).filter((propiedad) => {
+  async function onDeshacer() {
+    if (deshaciendo) return;
+    setDeshaciendo(true);
+    try {
+      if (toastTimer.current) {
+        clearTimeout(toastTimer.current);
+        toastTimer.current = null;
+      }
+      const ok = await deshacerBaja();
+      setToast(false);
+      toastOpacidad.setValue(0);
+      if (!ok) confirmarBajaPendiente();
+    } finally {
+      setDeshaciendo(false);
+    }
+  }
+
+  const tipos = useMemo(() => {
+    const mapa = new Map(datos.propiedades.map((p) => [p.id, new Set([p.tipoOperacion])]));
+    for (const contrato of datos.contratos) mapa.get(contrato.propiedadId)?.add(contrato.tipo);
+    return mapa;
+  }, [datos.propiedades, datos.contratos]);
+  const porTipo = datos.propiedades.filter((p) => !operacion || tipos.get(p.id)?.has(operacion));
+  const ordenadas = ordenarPropiedades(porTipo, cartera.porId).filter((propiedad) => {
     if (filtro === "todas") return true;
     return cartera.porId[propiedad.id]?.estado === filtro;
   });
 
   const conteos: Record<Filtro, number> = {
-    todas: datos.propiedades.length,
+    todas: porTipo.length,
     al_dia: 0,
     por_vencer: 0,
     atrasado: 0,
   };
-  for (const propiedad of datos.propiedades) {
+  for (const propiedad of porTipo) {
     const estado = cartera.porId[propiedad.id]?.estado;
     if (estado) conteos[estado] += 1;
   }
@@ -118,7 +181,7 @@ export function PropiedadesScreen({ navigation, route }: Props) {
   const hayPropiedades = datos.propiedades.length > 0;
   const sinResultados = hayPropiedades && ordenadas.length === 0;
   const aireMenu = insets.bottom + ALTO_MENU;
-  const cantidad = datos.propiedades.length === 1 ? "1 propiedad" : `${datos.propiedades.length} propiedades`;
+  const cantidad = porTipo.length === 1 ? "1 propiedad" : `${porTipo.length} propiedades`;
 
   return (
     <PantallaBase sobrePestanas velo scroll={false} contenidoStyle={estilos.lienzo}>
@@ -128,8 +191,14 @@ export function PropiedadesScreen({ navigation, route }: Props) {
             Propiedades
           </Text>
           <Text style={[tipo.semi, estilos.cantidad]}>{cantidad}</Text>
-          {aviso ? <Text style={[tipo.semi, estilos.aviso]}>{aviso}</Text> : null}
+          <Text style={[tipo.semi, estilos.filtroTitulo]}>Estado</Text>
           <Ventanas filtro={filtro} conteos={conteos} reducir={reducir || !definido} onElegir={aplicarFiltro} />
+          {hayPropiedades ? (
+            <>
+              <Text style={[tipo.semi, estilos.filtroTituloTipo]}>Tipo</Text>
+              <FiltroOperacion valor={operacion} onChange={setOperacion} />
+            </>
+          ) : null}
         </View>
 
         <View style={estilos.hueco}>
@@ -146,7 +215,7 @@ export function PropiedadesScreen({ navigation, route }: Props) {
                   <Llave animar={definido && !reducir} />
                   <View style={estilos.vacioTextos}>
                     <Text style={[tipo.cartel, estilos.vacioTitulo]}>Sin propiedades</Text>
-                    <Text style={[tipo.texto, estilos.vacioTexto]}>La primera ficha puede ser una compra financiada o una venta.</Text>
+                    <Text style={[tipo.texto, estilos.vacioTexto]}>Cargá una compra, una venta o un alquiler.</Text>
                   </View>
                 </View>
                 <Pressable
@@ -163,22 +232,28 @@ export function PropiedadesScreen({ navigation, route }: Props) {
               </View>
             ) : (
               <ScrollView
-                key={filtro}
+                key={`${filtro}-${operacion}`}
                 style={estilos.flex}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={estilos.lista}
               >
-                {ordenadas.map((propiedad, indice) => (
+                {ordenadas.map((propiedad, indice) => {
+                  const contrato = alquilerDe(datos, propiedad);
+                  return (
                   <TarjetaPropiedad
                     key={propiedad.id}
                     propiedad={propiedad}
+                    operaciones={Array.from(tipos.get(propiedad.id) ?? [])}
                     resumen={cartera.porId[propiedad.id]}
+                    inquilino={contrato ? datos.personas.find((p) => p.id === contrato.personaId)?.nombre : undefined}
+                    alquiler={contrato}
                     indice={indice}
                     reducir={reducir}
                     preparado={definido}
                     onPress={() => navigation.navigate("PropiedadDetalle", { id: propiedad.id })}
                   />
-                ))}
+                  );
+                })}
               </ScrollView>
             )}
 
@@ -194,6 +269,21 @@ export function PropiedadesScreen({ navigation, route }: Props) {
             ) : null}
           </Animated.View>
         </View>
+
+        {toast ? (
+          <Animated.View
+            pointerEvents="box-none"
+            style={[estilos.toastCapa, { bottom: aireMenu + 88, opacity: toastOpacidad }]}
+          >
+            <View style={estilos.toast}>
+              <Ionicons name="trash-outline" size={18} color={AMBAR} />
+              <Text style={[tipo.semi, estilos.toastTexto]} numberOfLines={1}>Propiedad eliminada</Text>
+              <Pressable accessibilityRole="button" disabled={deshaciendo} onPress={() => void onDeshacer()} hitSlop={8}>
+                <Text style={[tipo.boton, estilos.toastAccion]}>{deshaciendo ? "…" : "Deshacer"}</Text>
+              </Pressable>
+            </View>
+          </Animated.View>
+        ) : null}
       </View>
     </PantallaBase>
   );
@@ -330,14 +420,20 @@ function Llave({ animar }: { animar: boolean }) {
 
 function TarjetaPropiedad({
   propiedad,
+  operaciones,
   resumen,
+  inquilino,
+  alquiler,
   indice,
   reducir,
   preparado,
   onPress,
 }: {
   propiedad: Propiedad;
+  operaciones: TipoOperacion[];
   resumen?: ResumenPropiedad;
+  inquilino?: string;
+  alquiler?: ReturnType<typeof alquilerDe>;
   indice: number;
   reducir: boolean;
   preparado: boolean;
@@ -347,8 +443,11 @@ function TarjetaPropiedad({
   const totales = resumen?.cuotasTotales ?? 0;
   const pagadas = resumen?.cuotasPagadas ?? 0;
   const avance = totales > 0 ? Math.min(100, Math.round((pagadas / totales) * 100)) : 0;
+  const mostrarAlquiler = propiedad.tipoOperacion === "alquiler";
+  const proxima = resumen?.proxima;
   const opacidad = useRef(new Animated.Value(0)).current;
   const subida = useRef(new Animated.Value(16)).current;
+  const icono = ICONO_OPERACION[propiedad.tipoOperacion];
 
   useEffect(() => {
     if (!preparado) return;
@@ -384,34 +483,45 @@ function TarjetaPropiedad({
         onPress={onPress}
         style={({ pressed }) => [estilos.tarjeta, pressed && estilos.hundida]}
       >
-        {uri ? (
-          <Image source={{ uri }} resizeMode="cover" style={estilos.foto} />
-        ) : (
-          <View style={estilos.sinFoto}>
-            <View style={estilos.casaBrillo}>
-              <Ionicons name="home" size={34} color={AMBAR} />
-            </View>
-          </View>
-        )}
-        <View style={estilos.cuerpo}>
-          <Text style={[tipo.cartel, estilos.tarjetaTitulo]}>{propiedad.titulo}</Text>
-          <Text style={[tipo.texto, estilos.direccion]}>{propiedad.direccion}</Text>
-          {resumen ? (
-            <View style={estilos.estado}>
-              <Text style={[tipo.negrita, estilos.estadoTexto]}>{ETIQUETA_ESTADO_CUENTA[resumen.estado]}</Text>
-            </View>
-          ) : null}
-          <View style={estilos.barra}>
-            <View style={[estilos.barraRelleno, { width: `${avance}%` }]} />
-          </View>
-          <Text style={[tipo.semi, estilos.cuotas]}>{totales > 0 ? `${pagadas} de ${totales} cuotas` : "Sin cuotas"}</Text>
+        <View style={estilos.iconoCaja}>
+          {uri ? (
+            <Image source={{ uri }} resizeMode="cover" style={estilos.miniFoto} />
+          ) : (
+            <Ionicons name={icono} size={22} color={AMBAR} />
+          )}
         </View>
+        <View style={estilos.cuerpo}>
+          <Text style={[tipo.semi, estilos.tarjetaTitulo]} numberOfLines={1}>{propiedad.titulo}</Text>
+          <Text style={[tipo.texto, estilos.direccion]} numberOfLines={1}>{propiedad.direccion || "Sin dirección"}</Text>
+          <View style={estilos.operaciones}>
+            {operaciones.map((valor) => <EtiquetaOperacion key={valor} operacion={valor} />)}
+            {resumen ? <EtiquetaEstado estado={resumen.estado} /> : null}
+          </View>
+          {mostrarAlquiler && alquiler ? (
+            <Text style={[tipo.texto, estilos.meta]} numberOfLines={2}>
+              {inquilino ? `${inquilino} · ` : ""}
+              {formatoMoneda(alquiler.montoMensual, alquiler.moneda)}/mes
+              {proxima ? ` · ${formatoFecha(proxima.fechaVencimiento)}` : ""}
+            </Text>
+          ) : (
+            <View style={estilos.progresoFila}>
+              <View style={estilos.barra}>
+                <View style={[estilos.barraRelleno, { width: `${avance}%` }]} />
+              </View>
+              <Text style={[tipo.semi, estilos.cuotas]}>
+                {totales > 0 ? `${pagadas}/${totales}` : "Sin cuotas"}
+              </Text>
+            </View>
+          )}
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.45)" />
       </Pressable>
     </Animated.View>
   );
 }
 
 const estilos = StyleSheet.create({
+  operaciones: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
   lienzo: {
     paddingTop: 0,
     paddingBottom: 0,
@@ -432,17 +542,29 @@ const estilos = StyleSheet.create({
     color: "#FFFFFF",
     width: "100%",
   },
-  aviso: {
-    color: AMBAR,
-    fontSize: 15,
-    lineHeight: 20,
-  },
   cantidad: {
     marginTop: composicion.antesDelContenido,
-    marginBottom: composicion.entreCantidadYFiltros,
+    marginBottom: 10,
     color: "rgba(255,255,255,0.78)",
     fontSize: 16,
     lineHeight: 22,
+  },
+  filtroTitulo: {
+    color: AMBAR,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+    marginBottom: 8,
+  },
+  filtroTituloTipo: {
+    color: AMBAR,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+    marginTop: 14,
+    marginBottom: 8,
   },
   ventanas: {
     position: "relative",
@@ -614,8 +736,8 @@ const estilos = StyleSheet.create({
   lista: {
     paddingHorizontal: composicion.margen,
     paddingTop: 16,
-    paddingBottom: 92,
-    gap: 14,
+    paddingBottom: 100,
+    gap: 10,
   },
   tarjeta: {
     borderRadius: 24,
@@ -623,56 +745,57 @@ const estilos = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.08)",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.28)",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
   },
   hundida: {
     transform: [{ scale: 0.98 }],
   },
-  foto: {
-    width: "100%",
-    height: 156,
-  },
-  sinFoto: {
-    height: 156,
+  iconoCaja: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.22)",
+    backgroundColor: "rgba(242,179,93,0.16)",
+    overflow: "hidden",
   },
-  casaBrillo: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(242,179,93,0.18)",
+  miniFoto: {
+    width: 48,
+    height: 48,
   },
   cuerpo: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 16,
-    gap: 8,
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
   },
   tarjetaTitulo: {
     color: "#FFFFFF",
+    fontSize: 16,
+    lineHeight: 20,
   },
   direccion: {
     color: "rgba(255,255,255,0.78)",
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
   },
-  estado: {
-    alignSelf: "flex-start",
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    backgroundColor: "rgba(255,255,255,0.14)",
+  meta: {
+    color: "rgba(255,255,255,0.86)",
+    fontSize: 13,
+    lineHeight: 18,
   },
-  estadoTexto: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    lineHeight: 16,
+  progresoFila: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 2,
   },
   barra: {
-    height: 6,
+    flex: 1,
+    height: 5,
     borderRadius: 99,
     backgroundColor: "rgba(255,255,255,0.18)",
     overflow: "hidden",
@@ -684,8 +807,8 @@ const estilos = StyleSheet.create({
   },
   cuotas: {
     color: "rgba(255,255,255,0.78)",
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 16,
   },
   flotante: {
     position: "absolute",
@@ -702,5 +825,33 @@ const estilos = StyleSheet.create({
     shadowOpacity: 0.28,
     shadowRadius: 12,
     elevation: 6,
+    zIndex: 5,
+  },
+  toastCapa: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    zIndex: 30,
+  },
+  toast: {
+    minHeight: 52,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
+    backgroundColor: "rgba(16,18,20,0.94)",
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  toastTexto: {
+    flex: 1,
+    color: "#FFFFFF",
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  toastAccion: {
+    color: AMBAR,
+    fontSize: 14,
   },
 });

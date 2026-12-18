@@ -1,6 +1,16 @@
-export const TIPOS_OPERACION = ["compra", "venta"] as const;
+export const TIPOS_OPERACION = ["compra", "venta", "alquiler"] as const;
 export type TipoOperacion = (typeof TIPOS_OPERACION)[number];
 
+export const ESTADOS_COMERCIALES = [
+  "en_venta",
+  "en_alquiler",
+  "alquilada",
+  "vendida",
+  "escrituracion_pendiente",
+] as const;
+export type EstadoComercial = (typeof ESTADOS_COMERCIALES)[number];
+
+/** Opciones del formulario anterior. No se reclasifican las fichas históricas. */
 export const ESTADOS_PROPIEDAD = [
   "en_financiacion",
   "cancelada",
@@ -8,7 +18,7 @@ export const ESTADOS_PROPIEDAD = [
   "alquilada",
   "escrituracion_pendiente",
 ] as const;
-export type EstadoPropiedad = (typeof ESTADOS_PROPIEDAD)[number];
+export type EstadoPropiedad = EstadoComercial | (typeof ESTADOS_PROPIEDAD)[number];
 
 export const MONEDAS = ["ARS", "USD"] as const;
 export type Moneda = (typeof MONEDAS)[number];
@@ -42,7 +52,10 @@ export interface Propiedad {
   id: string;
   titulo: string;
   direccion: string;
+  /** Operación principal. Los contratos adicionales tienen su propio sentido y moneda. */
   tipoOperacion: TipoOperacion;
+  contraparteId?: string;
+  contratoAlquilerId?: string;
   estadoPropiedad: EstadoPropiedad;
   moneda: Moneda;
   precioTotal: number;
@@ -73,6 +86,58 @@ export interface Propiedad {
   cochera?: boolean;
 }
 
+/** El rol de la persona depende del contrato, no de la persona. */
+export interface Persona {
+  id: string;
+  nombre: string;
+  telefono?: string;
+  dni?: string;
+  email?: string;
+}
+
+export const TIPOS_CONTRATO = TIPOS_OPERACION;
+export type TipoContrato = TipoOperacion;
+
+interface ContratoBase {
+  id: string;
+  propiedadId: string;
+  personaId: string;
+  moneda: Moneda;
+  fechaInicio: string;
+  cantidadCuotas: number;
+  montoTotal: number;
+}
+
+export interface ContratoAlquiler extends ContratoBase {
+  tipo: "alquiler";
+  montoMensual: number;
+  fechaFin?: string;
+  depositoGarantia?: number;
+  ajusteCadaMeses?: number;
+  /** Día pactado (1–31), aunque un mes en particular sea más corto. */
+  diaVencimiento: number;
+}
+
+export interface ContratoCompraventa extends ContratoBase {
+  tipo: Exclude<TipoOperacion, "alquiler">;
+  entregaInicial: number;
+  montoCuota: number;
+  primerVencimiento: string;
+}
+
+export type Contrato = ContratoAlquiler | ContratoCompraventa;
+
+/** La fecha de pago vive en Pago. El estado se obtiene del saldo y del vencimiento. */
+export interface Cuota {
+  id: string;
+  contratoId: string;
+  numero: number;
+  monto: number;
+  fechaVencimiento: string;
+}
+
+export type EstadoCuota = "pendiente" | "pagada" | "vencida";
+
 export interface Impuesto {
   id: string;
   propiedadId: string;
@@ -87,6 +152,8 @@ export interface Pago {
   propiedadId: string;
   tipo: TipoPago;
   impuestoId?: string;
+  /** Para contratos nuevos. Sin cuotaId, numeroCuota pertenece al plan de la ficha. */
+  cuotaId?: string;
   numeroCuota?: number;
   monto: number;
   fechaPago: string;
@@ -94,14 +161,25 @@ export interface Pago {
   nota: string;
 }
 
-export interface BaseDatos {
+export interface BaseDatosV1 {
   propiedades: Propiedad[];
   impuestos: Impuesto[];
   pagos: Pago[];
 }
 
+export interface BaseDatos extends BaseDatosV1 {
+  version: 2;
+  personas: Persona[];
+  contratos: Contrato[];
+  cuotas: Cuota[];
+}
+
 export const BASE_VACIA: BaseDatos = {
+  version: 2,
   propiedades: [],
   impuestos: [],
   pagos: [],
+  personas: [],
+  contratos: [],
+  cuotas: [],
 };

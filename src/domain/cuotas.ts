@@ -1,16 +1,18 @@
 import { esFechaISO, sumarMeses } from "./fechas";
 import { numeroFinito, redondearMoneda } from "./format";
-import type { Pago, Propiedad } from "../types/models";
+import type { Cuota, Pago, Propiedad } from "../types/models";
 
 export const MAXIMO_CUOTAS = 600;
 
-export interface CuotaProgramada {
-  numero: number;
-  fechaVencimiento: string;
-  monto: number;
+export interface CuotaProgramada extends Pick<Cuota, "numero" | "fechaVencimiento" | "monto"> {
   montoPagado: number;
   pendiente: number;
   pagada: boolean;
+}
+
+/** Un contrato puede tener una cuota del mismo número que la del plan original. */
+export function esPagoDeFicha(pago: Pago): boolean {
+  return pago.tipo === "cuota" && pago.cuotaId == null;
 }
 
 /** Desplazamiento del plan. 0 conserva el calendario histórico: la cuota 1 vence en `fechaInicio`. */
@@ -52,7 +54,7 @@ export function armarCuotas(propiedad: Propiedad, pagos: Pago[]): CuotaProgramad
 
   const pagadoPorNumero = new Map<number, number>();
   for (const pago of pagos) {
-    if (pago.propiedadId !== propiedad.id || pago.tipo !== "cuota" || pago.numeroCuota == null) {
+    if (pago.propiedadId !== propiedad.id || !esPagoDeFicha(pago) || pago.numeroCuota == null) {
       continue;
     }
     const acumulado = pagadoPorNumero.get(pago.numeroCuota) ?? 0;
