@@ -12,6 +12,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { CasaCargando } from "./src/components/CasaCargando";
 import { SplashCuotix } from "./src/components/LogoCuotix";
 import { AuthProvider, useAuth } from "./src/context/AuthContext";
+import { CotizacionProvider } from "./src/context/CotizacionContext";
 import { DatosProvider, useDatos } from "./src/context/DatosContext";
 import { Navegacion } from "./src/navigation/Navegacion";
 import { BloqueoScreen } from "./src/screens/BloqueoScreen";
@@ -112,7 +113,11 @@ export default function App() {
     <SafeAreaProvider>
       <AuthProvider>
         <DatosProvider>
-          <Puerta />
+          {/* CotizacionProvider envuelve Puerta/Navegacion: Inicio y Ajustes comparten la misma cotización.
+              El fetch a dolarapi se dispara al montar el provider (apertura de la app), en segundo plano. */}
+          <CotizacionProvider>
+            <Puerta />
+          </CotizacionProvider>
         </DatosProvider>
       </AuthProvider>
     </SafeAreaProvider>

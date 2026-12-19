@@ -17,9 +17,15 @@ import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ErrorCobro } from "../domain/contratos";
-import { type Obligacion } from "../domain/estadoCuenta";
+import {
+  textoEstadoCotizacion,
+  totalesVista,
+  type CotizacionActiva,
+} from "../domain/cotizacion";
+import { resumenDelMes, saldoTotalRestante, type Obligacion } from "../domain/estadoCuenta";
 import { mismoMes } from "../domain/fechas";
 import { formatoMoneda, textoPlazo, tituloMes } from "../domain/format";
+import { useCotizacion } from "../context/CotizacionContext";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { PantallaBase } from "../components/PantallaBase";
@@ -52,10 +58,12 @@ type ItemVence = Obligacion & {
   clave: string;
 };
 
+type TotalMes = { moneda: Moneda; aPagar: number; aCobrar: number };
+
 type Grupo = {
   clave: string;
   titulo: string;
-  totales: string;
+  totales: TotalMes[];
   acento?: string;
   plegable: boolean;
   data: ItemVence[];
@@ -70,21 +78,6 @@ function tonoDe(dias: number): string {
   if (dias < 0) return ROJO;
   if (dias <= 7) return AMBAR;
   return BLANCO;
-}
-
-function textoTotales(items: ItemVence[]): string {
-  const partes: string[] = [];
-  for (const moneda of MONEDAS) {
-    const delTipo = items.filter((item) => item.moneda === moneda);
-    if (delTipo.length === 0) continue;
-    const aPagar = delTipo.filter((item) => item.sentido === "egreso").reduce((suma, item) => suma + item.monto, 0);
-    const aCobrar = delTipo.filter((item) => item.sentido === "ingreso").reduce((suma, item) => suma + item.monto, 0);
-    const trozos: string[] = [];
-    if (aPagar > 0) trozos.push(`A pagar ${formatoMoneda(aPagar, moneda)}`);
-    if (aCobrar > 0) trozos.push(`A cobrar ${formatoMoneda(aCobrar, moneda)}`);
-    if (trozos.length > 0) partes.push(trozos.join(" · "));
-  }
-  return partes.join("  ");
 }
 
 function fraseCantidad(filtro: Filtro, cantidad: number): string {
@@ -107,13 +100,122 @@ function aPagarPorMoneda(items: ItemVence[]): { moneda: Moneda; aPagar: number; 
   }).filter((item) => item.aPagar > 0 || item.aCobrar > 0);
 }
 
+function formatoVista(monto: number, moneda: Moneda, aproximado: boolean): string {
+  const texto = formatoMoneda(monto, moneda);
+  return aproximado ? `≈ ${texto}` : texto;
+}
+
+function textoIncluye(convertidos: { monto: number; moneda: Moneda }[]): string | null {
+  if (convertidos.length === 0) return null;
+  return `Incluye ${convertidos.map((item) => formatoMoneda(item.monto, item.moneda)).join(" · ")} convertidos`;
+}
+
+function SelectorMoneda({
+  valor,
+  onChange,
+}: {
+  valor: Moneda;
+  onChange: (moneda: Moneda) => void;
+}) {
+  return (
+    <View style={estilos.selectorMoneda}>
+      {MONEDAS.map((moneda) => {
+        const activo = moneda === valor;
+        return (
+          <Pressable
+            key={moneda}
+            accessibilityRole="button"
+            accessibilityState={{ selected: activo }}
+            onPress={() => onChange(moneda)}
+            style={[estilos.chipMoneda, activo && estilos.chipMonedaActivo]}
+          >
+            <Text style={[tipo.filtro, estilos.chipMonedaTexto, activo && estilos.chipMonedaTextoActivo]}>
+              {moneda}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function TarjetaMontos({
+  titulo,
+  lineas,
+  monedaVista,
+  onMonedaVista,
+  cotizacion,
+  estadoCotizacion,
+  mostrarEstado,
+  aclaracion,
+  aviso,
+}: {
+  titulo: string;
+  lineas: { moneda: Moneda; aPagar: number; aCobrar: number }[];
+  monedaVista: Moneda;
+  onMonedaVista: (moneda: Moneda) => void;
+  cotizacion: CotizacionActiva | null;
+  estadoCotizacion: string | null;
+  mostrarEstado: boolean;
+  aclaracion?: string;
+  aviso?: string;
+}) {
+  const vista = useMemo(() => totalesVista(lineas, monedaVista, cotizacion), [lineas, monedaVista, cotizacion]);
+  const incluye = textoIncluye([...vista.aPagar.convertidos, ...vista.aCobrar.convertidos]);
+  const omitidos = [...vista.aPagar.omitidos, ...vista.aCobrar.omitidos];
+
+  if (lineas.length === 0 && !aviso) return null;
+
+  return (
+    <View style={estilos.resumen}>
+      <Text style={[tipo.semi, estilos.resumenTitulo]}>{titulo}</Text>
+      {lineas.length === 0 ? (
+        <Text style={[tipo.numero, estilos.resumenValor]}>$ 0</Text>
+      ) : (
+        <>
+          <SelectorMoneda valor={monedaVista} onChange={onMonedaVista} />
+          <View style={estilos.resumenFila}>
+            <Text style={[tipo.semi, estilos.resumenEtiqueta]}>A pagar</Text>
+            <Text style={[tipo.numero, estilos.resumenValor]}>
+              {formatoVista(vista.aPagar.total, monedaVista, vista.aPagar.huboConversion)}
+            </Text>
+          </View>
+          <View style={estilos.resumenBloque}>
+            <View style={estilos.resumenFila}>
+              <Text style={[tipo.semi, estilos.resumenEtiqueta]}>A cobrar</Text>
+              <Text style={[tipo.numero, estilos.resumenCobrar]}>
+                {formatoVista(vista.aCobrar.total, monedaVista, vista.aCobrar.huboConversion)}
+              </Text>
+            </View>
+            {incluye ? <Text style={[tipo.texto, estilos.resumenAclaracion]}>{incluye}</Text> : null}
+          </View>
+          {mostrarEstado ? (
+            <Text style={[tipo.texto, estilos.resumenAclaracion]}>
+              {estadoCotizacion ??
+                `Sin cotización: montos en moneda original${
+                  omitidos.length > 0
+                    ? ` · sin convertir ${omitidos.map((item) => formatoMoneda(item.monto, item.moneda)).join(" · ")}`
+                    : ""
+                }.`}
+            </Text>
+          ) : null}
+        </>
+      )}
+      {aclaracion ? <Text style={[tipo.texto, estilos.resumenAclaracion]}>{aclaracion}</Text> : null}
+      {aviso ? <Text style={[tipo.texto, estilos.resumenAviso]}>{aviso}</Text> : null}
+    </View>
+  );
+}
+
 export function VencimientosScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { datos, registrarPago } = useDatos();
+  const { cotizacion, ultimoError } = useCotizacion();
   const cartera = useCartera();
   const [filtro, setFiltro] = useState<Filtro>("mes");
   const [operacion, setOperacion] = useState<TipoOperacion | null>(null);
   const [propiedadId, setPropiedadId] = useState<string | null>(null);
+  const [monedaVista, setMonedaVista] = useState<Moneda>("ARS");
   const [reducir, setReducir] = useState(false);
   const [definido, setDefinido] = useState(false);
   const [enEntrada, setEnEntrada] = useState(true);
@@ -202,20 +304,34 @@ export function VencimientosScreen({ navigation }: Props) {
   };
 
   const mesAlDia = delMes.length === 0;
-  const resumenMes = useMemo(() => aPagarPorMoneda(delMes), [delMes]);
+  const filtroCartera = useMemo(
+    () => ({ propiedadId, tipoOperacion: operacion }),
+    [operacion, propiedadId],
+  );
+  const resumenMes = useMemo(
+    () => resumenDelMes(datos, cartera.hoy, cartera, filtroCartera),
+    [cartera, datos, filtroCartera],
+  );
+  const saldoTotal = useMemo(
+    () => saldoTotalRestante(cartera, filtroCartera),
+    [cartera, filtroCartera],
+  );
+  const estadoCotizacion = textoEstadoCotizacion(cotizacion, ultimoError != null);
+  const mostrarSaldo = operacion !== "alquiler";
 
   const secciones = useMemo(() => {
     const grupos: Grupo[] = [];
-    function mesGrupo(clave: string, items: ItemVence[], plegable: boolean): Grupo {
+    const sinTotales: TotalMes[] = [];
+    function mesGrupo(clave: string, items: ItemVence[], plegable: boolean, conTotales: boolean): Grupo {
       return {
         clave,
         titulo: tituloMes(items[0]?.fechaVencimiento ?? `${clave}-01`),
-        totales: textoTotales(items),
+        totales: conTotales ? aPagarPorMoneda(items) : sinTotales,
         plegable,
         data: plegable && !abiertos.includes(clave) ? [] : items,
       };
     }
-    function porMeses(items: ItemVence[], plegableFuturos: boolean) {
+    function porMeses(items: ItemVence[], plegableFuturos: boolean, conTotales: boolean) {
       const orden: string[] = [];
       const mapa = new Map<string, ItemVence[]>();
       for (const item of items) {
@@ -229,41 +345,42 @@ export function VencimientosScreen({ navigation }: Props) {
       }
       for (const clave of orden) {
         const data = mapa.get(clave) ?? [];
-        grupos.push(mesGrupo(clave, data, plegableFuturos && clave > mesActual));
+        grupos.push(mesGrupo(clave, data, plegableFuturos && clave > mesActual, conTotales));
       }
     }
 
     if (filtro === "mes") {
+      // Sin totales en encabezados: la tarjeta "Pendientes este mes" ya los resume.
       if (atrasadosPrevios.length > 0) {
         grupos.push({
           clave: "atrasados",
           titulo: "Atrasados",
-          totales: textoTotales(atrasadosPrevios),
+          totales: sinTotales,
           acento: ROJO,
           plegable: false,
           data: atrasadosPrevios,
         });
       }
-      if (delMes.length > 0) porMeses(delMes, false);
+      if (delMes.length > 0) porMeses(delMes, false, false);
     } else if (filtro === "atrasados") {
       if (atrasadosTodos.length > 0) {
         grupos.push({
           clave: "atrasados",
           titulo: "Atrasados",
-          totales: textoTotales(atrasadosTodos),
+          totales: aPagarPorMoneda(atrasadosTodos),
           acento: ROJO,
           plegable: false,
           data: atrasadosTodos,
         });
       }
     } else if (filtro === "proximos") {
-      porMeses(proximos, true);
+      porMeses(proximos, true, true);
     } else {
       if (atrasadosTodos.length > 0) {
         grupos.push({
           clave: "atrasados",
           titulo: "Atrasados",
-          totales: textoTotales(atrasadosTodos),
+          totales: aPagarPorMoneda(atrasadosTodos),
           acento: ROJO,
           plegable: false,
           data: atrasadosTodos,
@@ -271,6 +388,7 @@ export function VencimientosScreen({ navigation }: Props) {
       }
       porMeses(
         porPropiedad.filter((item) => item.diasHastaVencimiento >= 0),
+        true,
         true,
       );
     }
@@ -375,36 +493,42 @@ export function VencimientosScreen({ navigation }: Props) {
             );
           })}
         </ScrollView>
-        <FiltroOperacion valor={operacion} onChange={(valor) => {
-          setOperacion(valor);
-          setPropiedadId(null);
-          setAbierta(null);
-        }} />
+        <View style={estilos.bloqueFiltro}>
+          <Text style={[tipo.semi, estilos.filtroTitulo]}>Tipo</Text>
+          <FiltroOperacion valor={operacion} onChange={(valor) => {
+            setOperacion(valor);
+            setPropiedadId(null);
+            setAbierta(null);
+          }} />
+        </View>
         {variasPropiedades ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={estilos.propiedades}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setPropiedadId(null)}
-              style={[estilos.chip, propiedadId == null && estilos.chipActivo]}
-            >
-              <Text style={[tipo.filtro, estilos.chipTexto, propiedadId == null && estilos.chipTextoActivo]}>Todas</Text>
-            </Pressable>
-            {datos.propiedades.map((propiedad) => {
-              const activo = propiedadId === propiedad.id;
-              return (
-                <Pressable
-                  key={propiedad.id}
-                  accessibilityRole="button"
-                  onPress={() => setPropiedadId(propiedad.id)}
-                  style={[estilos.chip, activo && estilos.chipActivo]}
-                >
-                  <Text style={[tipo.filtro, estilos.chipTexto, activo && estilos.chipTextoActivo]} numberOfLines={1}>
-                    {propiedad.titulo || "Sin título"}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+          <View style={estilos.bloqueFiltro}>
+            <Text style={[tipo.semi, estilos.filtroTitulo]}>Propiedad</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={estilos.propiedades}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setPropiedadId(null)}
+                style={[estilos.chip, propiedadId == null && estilos.chipActivo]}
+              >
+                <Text style={[tipo.filtro, estilos.chipTexto, propiedadId == null && estilos.chipTextoActivo]}>Todas</Text>
+              </Pressable>
+              {datos.propiedades.map((propiedad) => {
+                const activo = propiedadId === propiedad.id;
+                return (
+                  <Pressable
+                    key={propiedad.id}
+                    accessibilityRole="button"
+                    onPress={() => setPropiedadId(propiedad.id)}
+                    style={[estilos.chip, activo && estilos.chipActivo]}
+                  >
+                    <Text style={[tipo.filtro, estilos.chipTexto, activo && estilos.chipTextoActivo]} numberOfLines={1}>
+                      {propiedad.titulo || "Sin título"}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
         ) : null}
       </View>
 
@@ -414,29 +538,35 @@ export function VencimientosScreen({ navigation }: Props) {
         stickySectionHeadersEnabled
         showsVerticalScrollIndicator={false}
         style={estilos.flex}
-        contentContainerStyle={[estilos.lista, { paddingBottom: insets.bottom + ALTO_MENU + 28 }]}
+        contentContainerStyle={[estilos.lista, { paddingBottom: insets.bottom + ALTO_MENU + 40 }]}
         ListHeaderComponent={
           filtro === "mes" ? (
             <View style={estilos.encabezadoLista}>
-              {resumenMes.length > 0 ? (
-                <View style={estilos.resumen}>
-                  <Text style={[tipo.semi, estilos.resumenTitulo]}>Pendientes este mes</Text>
-                  {resumenMes.map((linea) => (
-                    <View key={linea.moneda} style={estilos.resumenFila}>
-                      <Text style={[tipo.semi, estilos.resumenMoneda]}>{linea.moneda}</Text>
-                      <View style={estilos.resumenMontos}>
-                        {linea.aPagar > 0 ? (
-                          <Text style={[tipo.numero, estilos.resumenValor]}>A pagar {formatoMoneda(linea.aPagar, linea.moneda)}</Text>
-                        ) : null}
-                        {linea.aCobrar > 0 ? (
-                          <Text style={[tipo.numero, estilos.resumenCobrar]}>
-                            A cobrar {formatoMoneda(linea.aCobrar, linea.moneda)}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-                  ))}
-                </View>
+              <TarjetaMontos
+                titulo="Pendientes este mes"
+                lineas={resumenMes}
+                monedaVista={monedaVista}
+                onMonedaVista={setMonedaVista}
+                cotizacion={cotizacion}
+                estadoCotizacion={estadoCotizacion}
+                mostrarEstado
+              />
+              {mostrarSaldo ? (
+                <TarjetaMontos
+                  titulo="Saldo total restante"
+                  lineas={saldoTotal.porMoneda}
+                  monedaVista={monedaVista}
+                  onMonedaVista={setMonedaVista}
+                  cotizacion={cotizacion}
+                  estadoCotizacion={estadoCotizacion}
+                  mostrarEstado={resumenMes.length === 0}
+                  aclaracion="Compra y venta en cuotas. No incluye alquileres."
+                  aviso={
+                    saldoTotal.planIncompleto
+                      ? "Hay propiedades con plan incompleto, el saldo puede ser mayor."
+                      : undefined
+                  }
+                />
               ) : null}
               {mesAlDia ? (
                 <View style={estilos.alDia}>
@@ -489,15 +619,25 @@ export function VencimientosScreen({ navigation }: Props) {
                 {section.titulo}
               </Text>
             </View>
-            {section.totales ? (
-              <Text
-                style={[tipo.numero, estilos.mesTotal, section.acento ? { color: section.acento } : null]}
-                numberOfLines={2}
-                adjustsFontSizeToFit
-                minimumFontScale={0.7}
-              >
-                {section.totales}
-              </Text>
+            {section.totales.length > 0 ? (
+              <View style={estilos.mesTotales}>
+                {section.totales.map((linea) => {
+                  const trozos: string[] = [];
+                  if (linea.aCobrar > 0) trozos.push(`A cobrar ${formatoMoneda(linea.aCobrar, linea.moneda)}`);
+                  if (linea.aPagar > 0) trozos.push(`A pagar ${formatoMoneda(linea.aPagar, linea.moneda)}`);
+                  return (
+                    <Text
+                      key={linea.moneda}
+                      style={[tipo.numero, estilos.mesTotal, section.acento ? { color: section.acento } : null]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.65}
+                    >
+                      {trozos.join(" · ")}
+                    </Text>
+                  );
+                })}
+              </View>
             ) : null}
           </Pressable>
         )}
@@ -760,10 +900,21 @@ const estilos = StyleSheet.create({
   },
   cantidad: {
     marginTop: composicion.antesDelContenido,
-    marginBottom: composicion.entreCantidadYFiltros,
+    marginBottom: 14,
     color: "rgba(255,255,255,0.78)",
     fontSize: 16,
     lineHeight: 22,
+  },
+  bloqueFiltro: {
+    marginTop: 14,
+    gap: 8,
+  },
+  filtroTitulo: {
+    color: AMBAR,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
   ventanas: {
     gap: 8,
@@ -800,7 +951,6 @@ const estilos = StyleSheet.create({
   },
   propiedades: {
     gap: 8,
-    marginTop: 12,
     paddingRight: 4,
   },
   chip: {
@@ -825,12 +975,12 @@ const estilos = StyleSheet.create({
   },
   lista: {
     paddingHorizontal: composicion.margen,
-    paddingTop: 8,
+    paddingTop: 14,
     gap: 10,
   },
   encabezadoLista: {
     gap: 12,
-    marginBottom: 4,
+    marginBottom: 8,
   },
   resumen: {
     borderRadius: 20,
@@ -847,17 +997,16 @@ const estilos = StyleSheet.create({
   resumenFila: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: 12,
   },
-  resumenMoneda: {
-    color: AMBAR,
-    fontSize: 13,
+  resumenBloque: {
+    gap: 4,
   },
-  resumenMontos: {
-    alignItems: "flex-end",
-    gap: 2,
-    flex: 1,
+  resumenEtiqueta: {
+    color: "rgba(255,255,255,0.78)",
+    fontSize: 13,
+    lineHeight: 18,
   },
   resumenValor: {
     color: "#FFFFFF",
@@ -866,8 +1015,42 @@ const estilos = StyleSheet.create({
   },
   resumenCobrar: {
     color: AMBAR,
-    fontSize: 14,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  resumenAclaracion: {
+    color: "rgba(255,255,255,0.9)",
+    fontSize: 13,
     lineHeight: 18,
+    marginTop: 2,
+  },
+  resumenAviso: {
+    color: AMBAR,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  selectorMoneda: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  chipMoneda: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
+    backgroundColor: "rgba(255,255,255,0.1)",
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  chipMonedaActivo: {
+    backgroundColor: AMBAR,
+    borderColor: AMBAR,
+  },
+  chipMonedaTexto: {
+    color: "#FFFFFF",
+    fontSize: 13,
+  },
+  chipMonedaTextoActivo: {
+    color: TINTA,
   },
   alDia: {
     borderRadius: 20,
@@ -913,10 +1096,10 @@ const estilos = StyleSheet.create({
   },
   mes: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "flex-start",
     justifyContent: "space-between",
     gap: 12,
-    paddingTop: 10,
+    paddingTop: 12,
     paddingBottom: 8,
     backgroundColor: "rgba(8,10,12,0.92)",
   },
@@ -928,6 +1111,7 @@ const estilos = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     flexShrink: 1,
+    paddingTop: 2,
   },
   mesTitulo: {
     color: "#FFFFFF",
@@ -935,13 +1119,17 @@ const estilos = StyleSheet.create({
     lineHeight: 20,
     flexShrink: 1,
   },
+  mesTotales: {
+    alignItems: "flex-end",
+    gap: 2,
+    flexShrink: 1,
+    maxWidth: "62%",
+  },
   mesTotal: {
     color: AMBAR,
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 16,
     textAlign: "right",
-    flexShrink: 1,
-    maxWidth: "58%",
   },
   fila: {
     flexDirection: "row",

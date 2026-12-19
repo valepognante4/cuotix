@@ -246,6 +246,22 @@ export interface MovimientoMes {
   alquileres: number;
 }
 
+export interface SaldoTotalMoneda {
+  moneda: Moneda;
+  aPagar: number;
+  aCobrar: number;
+}
+
+export interface SaldoTotalRestante {
+  porMoneda: SaldoTotalMoneda[];
+  planIncompleto: boolean;
+}
+
+export type FiltroCartera = {
+  propiedadId?: string | null;
+  tipoOperacion?: TipoOperacion | null;
+};
+
 export interface ProximoVencimiento {
   propiedadId: string;
   titulo: string;
@@ -261,9 +277,22 @@ function cuotasPendientes({ general }: Cartera) {
   return [...general.atrasados, ...general.porVencer, ...general.masAdelante].filter((item) => item.tipo === "cuota");
 }
 
-/** Solo el pendiente de cada operación. Depósitos e impuestos no son cuotas. */
-export function resumenDelMes(datos: BaseDatos, hoy: string, cartera = evaluarCartera(datos, hoy)): MovimientoMes[] {
-  const mes = cuotasPendientes(cartera).filter((item) => mismoMes(item.fechaVencimiento, hoy));
+function cuotasFiltradas(cartera: Cartera, filtro?: FiltroCartera) {
+  return cuotasPendientes(cartera).filter((item) => {
+    if (filtro?.propiedadId && item.propiedadId !== filtro.propiedadId) return false;
+    if (filtro?.tipoOperacion && item.tipoOperacion !== filtro.tipoOperacion) return false;
+    return true;
+  });
+}
+
+/** Solo cuotas pendientes del mes. Impuestos y depósitos no entran. */
+export function resumenDelMes(
+  datos: BaseDatos,
+  hoy: string,
+  cartera = evaluarCartera(datos, hoy),
+  filtro?: FiltroCartera,
+): MovimientoMes[] {
+  const mes = cuotasFiltradas(cartera, filtro).filter((item) => mismoMes(item.fechaVencimiento, hoy));
   return MONEDAS.map((moneda) => {
     const totales = { compra: 0, venta: 0, alquiler: 0 };
     for (const item of mes) {
@@ -273,6 +302,39 @@ export function resumenDelMes(datos: BaseDatos, hoy: string, cartera = evaluarCa
     const { compra: aPagar, venta: ventas, alquiler: alquileres } = totales;
     return { moneda, aPagar, ventas, alquileres, aCobrar: redondearMoneda(ventas + alquileres) };
   }).filter((item) => item.aPagar > 0 || item.aCobrar > 0);
+}
+
+/**
+ * Suma el pendiente de todas las cuotas de compra y venta (atrasadas y futuras).
+ * Los alquileres no entran: no tienen un total que se agote.
+ */
+export function saldoTotalRestante(cartera: Cartera, filtro?: FiltroCartera): SaldoTotalRestante {
+  if (filtro?.tipoOperacion === "alquiler") {
+    return { porMoneda: [], planIncompleto: false };
+  }
+  const cuotas = cuotasFiltradas(cartera, filtro).filter(
+    (item) => item.tipoOperacion === "compra" || item.tipoOperacion === "venta",
+  );
+  const porMoneda = MONEDAS.map((moneda) => {
+    const delTipo = cuotas.filter((item) => item.moneda === moneda);
+    return {
+      moneda,
+      aPagar: redondearMoneda(
+        delTipo.filter((item) => item.sentido === "egreso").reduce((suma, item) => suma + item.monto, 0),
+      ),
+      aCobrar: redondearMoneda(
+        delTipo.filter((item) => item.sentido === "ingreso").reduce((suma, item) => suma + item.monto, 0),
+      ),
+    };
+  }).filter((item) => item.aPagar > 0 || item.aCobrar > 0);
+
+  const planIncompleto = Object.values(cartera.porId).some((resumen) => {
+    if (!resumen.planIncompleto) return false;
+    if (filtro?.propiedadId && resumen.propiedadId !== filtro.propiedadId) return false;
+    return true;
+  });
+
+  return { porMoneda, planIncompleto };
 }
 
 /** Cuotas impagas más cercanas, vencidas primero. */

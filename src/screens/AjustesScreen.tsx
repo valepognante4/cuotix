@@ -1,9 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { claveValida } from "../storage/secureAuth";
 import { useAuth } from "../context/AuthContext";
+import { useCotizacion } from "../context/CotizacionContext";
+import {
+  ETIQUETA_CHIP_DOLAR,
+  ETIQUETA_DOLAR,
+  TIPOS_DOLAR_VISIBLE,
+  cotizacionEfectiva,
+  logCotizacion,
+  textoEstadoCotizacion,
+  textoFechaCotizacion,
+  textoUsoActual,
+  type TipoDolar,
+} from "../domain/cotizacion";
+import { enmascararMonto, parseMonto, montoAInput, redondearMoneda } from "../domain/format";
 import { PantallaBase } from "../components/PantallaBase";
 import { composicion, tipo } from "../theme/tema";
 
@@ -16,6 +29,7 @@ const { version } = require("../../package.json") as { version: string };
 export function AjustesScreen() {
   const insets = useSafeAreaInsets();
   const auth = useAuth();
+  const cotizacionCtx = useCotizacion();
   const [actual, setActual] = useState("");
   const [nueva, setNueva] = useState("");
   const [confirmacion, setConfirmacion] = useState("");
@@ -24,6 +38,77 @@ export function AjustesScreen() {
   const [guardando, setGuardando] = useState(false);
   const [claveAbierta, setClaveAbierta] = useState(false);
   const [estadoAbierto, setEstadoAbierto] = useState(false);
+  const [manualTexto, setManualTexto] = useState(() =>
+    cotizacionCtx.prefs.manualValor != null ? montoAInput(cotizacionCtx.prefs.manualValor) : "",
+  );
+  const [errorManual, setErrorManual] = useState<string | null>(null);
+  const [resultadoActualizacion, setResultadoActualizacion] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cotizacionCtx.prefs.manualValor == null) return;
+    const formateado = montoAInput(cotizacionCtx.prefs.manualValor);
+    setManualTexto((actual) => {
+      const parseadoActual = parseMonto(actual);
+      if (parseadoActual != null && parseadoActual === cotizacionCtx.prefs.manualValor) return actual;
+      return formateado;
+    });
+  }, [cotizacionCtx.prefs.manualValor]);
+
+  async function alCambiarManual(activar: boolean) {
+    setErrorManual(null);
+    logCotizacion("Ajustes switch manual", { activar, manualTexto });
+    if (!activar) {
+      try {
+        await cotizacionCtx.setManual(false);
+      } catch (error) {
+        const mensaje = error instanceof Error ? error.message : "No se pudo desactivar la cotización manual.";
+        setErrorManual(mensaje);
+      }
+      return;
+    }
+    const monto = parseMonto(manualTexto);
+    logCotizacion("Ajustes parseMonto para activar", { manualTexto, monto });
+    if (monto == null || monto <= 0) {
+      const mensaje = "Ingresá un valor de venta mayor a cero (ARS por 1 USD). Ej.: 1000 o 1.250,50";
+      setErrorManual(mensaje);
+      logCotizacion("Ajustes validación manual falló", { manualTexto, monto });
+      return;
+    }
+    try {
+      await cotizacionCtx.setManual(true, monto);
+      setManualTexto(montoAInput(monto));
+      logCotizacion("Ajustes manual activada OK", { monto });
+    } catch (error) {
+      const mensaje = error instanceof Error ? error.message : "No se pudo activar la cotización manual.";
+      setErrorManual(mensaje);
+      logCotizacion("Ajustes setManual error", mensaje);
+    }
+  }
+
+  async function actualizarCotizacionAhora() {
+    setResultadoActualizacion("Consultando dolarapi.com…");
+    const resultado = await cotizacionCtx.actualizarAhora();
+    if (resultado.ok) {
+      const valor = redondearMoneda(resultado.cotizacion.venta).toLocaleString("es-AR", {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      });
+      const cuando = textoFechaCotizacion(resultado.cotizacion.fechaActualizacion);
+      const manual = resultado.prefs.manualActiva
+        ? " · En Inicio sigue valiendo la cotización manual"
+        : "";
+      setResultadoActualizacion(
+        `OK · ${ETIQUETA_DOLAR[resultado.cotizacion.tipo]} (venta) $${valor} · ${cuando}${manual}`,
+      );
+      return;
+    }
+    const efectiva = cotizacionEfectiva(resultado.prefs);
+    const conCache =
+      efectiva != null
+        ? ` Usando el último valor guardado del ${textoFechaCotizacion(efectiva.fechaActualizacion)}.`
+        : "";
+    setResultadoActualizacion(`No se pudo actualizar la cotización (sin conexión).${conCache}`);
+  }
 
   async function cambiar() {
     setError(null);
@@ -137,6 +222,118 @@ export function AjustesScreen() {
         <Pressable accessibilityRole="button" onPress={auth.bloquear} style={estilos.tarjeta}>
           <Text style={[tipo.semi, estilos.filaTitulo]}>Bloquear ahora</Text>
         </Pressable>
+
+        <Text style={[tipo.semi, estilos.seccion]}>Cotización</Text>
+        <View style={estilos.tarjeta}>
+          <Text style={[tipo.semi, estilos.filaTitulo]}>Tipo de dólar</Text>
+          <Text style={[tipo.texto, estilos.ayuda]}>
+            Por defecto: Dólar oficial (BNA). Se usa el precio venta para convertir.
+          </Text>
+          <View style={estilos.chips}>
+            {TIPOS_DOLAR_VISIBLE.map((tipoDolar) => {
+              const activo = cotizacionCtx.prefs.tipo === tipoDolar;
+              return (
+                <Pressable
+                  key={tipoDolar}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: activo }}
+                  onPress={() => void cotizacionCtx.setTipo(tipoDolar)}
+                  style={[estilos.chip, activo && estilos.chipActivo]}
+                >
+                  <Text style={[tipo.filtro, estilos.chipTexto, activo && estilos.chipTextoActivo]}>
+                    {ETIQUETA_CHIP_DOLAR[tipoDolar]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={[tipo.texto, estilos.ayudaFuerte]}>{textoUsoActual(cotizacionCtx.cotizacion)}</Text>
+          {cotizacionCtx.ultimoError ? (
+            <Text style={[tipo.texto, estilos.errorRed]}>
+              {textoEstadoCotizacion(cotizacionCtx.cotizacion, true)}
+            </Text>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            disabled={cotizacionCtx.actualizando}
+            onPress={() => void actualizarCotizacionAhora()}
+            style={({ pressed }) => [
+              estilos.botonSecundario,
+              (pressed || cotizacionCtx.actualizando) && estilos.apagado,
+            ]}
+          >
+            <Text style={[tipo.boton, estilos.botonSecundarioTexto]}>
+              {cotizacionCtx.actualizando ? "Actualizando…" : "Actualizar ahora"}
+            </Text>
+          </Pressable>
+          {resultadoActualizacion ? (
+            <Text
+              style={[
+                tipo.texto,
+                resultadoActualizacion.startsWith("OK") ? estilos.ok : estilos.errorRed,
+              ]}
+            >
+              {resultadoActualizacion}
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={estilos.tarjeta}>
+          <View style={estilos.fila}>
+            <View style={estilos.flex}>
+              <Text style={[tipo.semi, estilos.filaTitulo]}>Usar cotización manual</Text>
+              <Text style={[tipo.texto, estilos.ayuda]}>
+                Tiene prioridad sobre la API aunque no haya conexión ni caché.
+              </Text>
+            </View>
+            <Switch
+              value={cotizacionCtx.prefs.manualActiva}
+              onValueChange={(valor) => void alCambiarManual(valor)}
+              trackColor={{ false: "rgba(255,255,255,0.28)", true: AMBAR }}
+              thumbColor={cotizacionCtx.prefs.manualActiva ? TINTA : "#FFFFFF"}
+            />
+          </View>
+          <View style={estilos.campo}>
+            <Text style={[tipo.semi, estilos.etiqueta]}>Valor venta (ARS por USD)</Text>
+            <TextInput
+              value={manualTexto}
+              onChangeText={(texto) => {
+                setErrorManual(null);
+                setManualTexto(enmascararMonto(texto));
+              }}
+              keyboardType="decimal-pad"
+              placeholder="1000"
+              placeholderTextColor="rgba(255,255,255,0.45)"
+              cursorColor={AMBAR}
+              selectionColor={AMBAR}
+              style={[tipo.texto, estilos.inputSolo]}
+              onEndEditing={() => {
+                const monto = parseMonto(manualTexto);
+                if (monto == null || monto <= 0) {
+                  if (cotizacionCtx.prefs.manualActiva || manualTexto.trim()) {
+                    setErrorManual("Ingresá un valor de venta mayor a cero (ARS por 1 USD). Ej.: 1000 o 1.250,50");
+                  }
+                  return;
+                }
+                setManualTexto(montoAInput(monto));
+                if (!cotizacionCtx.prefs.manualActiva) return;
+                void cotizacionCtx.setManual(true, monto).catch((error: unknown) => {
+                  setErrorManual(error instanceof Error ? error.message : "No se pudo guardar el valor manual.");
+                });
+              }}
+            />
+          </View>
+          {errorManual ? <Text style={[tipo.texto, estilos.errorRed]}>{errorManual}</Text> : null}
+          {cotizacionCtx.prefs.manualActiva && cotizacionCtx.cotizacion?.origen === "manual" ? (
+            <Text style={[tipo.texto, estilos.ok]}>
+              Cotización manual · {ETIQUETA_DOLAR[cotizacionCtx.cotizacion.tipo]} $
+              {redondearMoneda(cotizacionCtx.cotizacion.venta).toLocaleString("es-AR", {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 2,
+              })}
+            </Text>
+          ) : null}
+        </View>
 
         <Text style={[tipo.semi, estilos.seccion]}>Cómo funciona</Text>
         <View style={estilos.tarjeta}>
@@ -263,6 +460,7 @@ const estilos = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   filaTitulo: { color: "#FFFFFF", fontSize: 16, lineHeight: 22 },
   ayuda: { color: "rgba(255,255,255,0.78)", fontSize: 13, lineHeight: 18 },
+  ayudaFuerte: { color: "rgba(255,255,255,0.92)", fontSize: 14, lineHeight: 20 },
   claveCaja: { gap: 12 },
   campo: { gap: 6 },
   etiqueta: { color: "rgba(255,255,255,0.78)", fontSize: 13 },
@@ -297,6 +495,18 @@ const estilos = StyleSheet.create({
     justifyContent: "center",
   },
   botonTexto: { color: TINTA },
+  botonSecundario: {
+    minHeight: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: AMBAR,
+    backgroundColor: "rgba(242,179,93,0.16)",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  botonSecundarioTexto: { color: AMBAR, fontSize: 15 },
+  errorRed: { color: "#F3C2BA", fontSize: 13, lineHeight: 18 },
   apagado: { opacity: 0.6 },
   estados: { gap: 12 },
   estadoFila: {
@@ -312,4 +522,27 @@ const estilos = StyleSheet.create({
   },
   estadoTitulo: { color: "#FFFFFF", fontSize: 15, lineHeight: 20 },
   nombre: { color: "#FFFFFF" },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
+    backgroundColor: "rgba(255,255,255,0.1)",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  chipActivo: { backgroundColor: AMBAR, borderColor: AMBAR },
+  chipTexto: { color: "#FFFFFF", fontSize: 13 },
+  chipTextoActivo: { color: TINTA },
+  inputSolo: {
+    minHeight: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.22)",
+    backgroundColor: "rgba(255,255,255,0.1)",
+    color: "#FFFFFF",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+  },
 });

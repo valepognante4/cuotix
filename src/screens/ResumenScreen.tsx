@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -18,17 +18,58 @@ import { useIsFocused, type CompositeScreenProps } from "@react-navigation/nativ
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useAuth } from "../context/AuthContext";
+import { useCotizacion } from "../context/CotizacionContext";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
+import { textoEstadoCotizacion, totalesVista } from "../domain/cotizacion";
 import { formatoFecha, formatoMoneda, tituloMes } from "../domain/format";
-import { ordenarPropiedades, proximosVencimientos, resumenDelMes } from "../domain/estadoCuenta";
+import { ordenarPropiedades, proximosVencimientos, resumenDelMes, saldoTotalRestante } from "../domain/estadoCuenta";
 import type { ResumenPropiedad } from "../domain/estadoCuenta";
 import { Aviso } from "../components/piezas";
 import { uriDeFoto } from "../storage/fotos";
 import { composicion, tipo } from "../theme/tema";
 import { ALTO_MENU, useRecorrido } from "../ui/recorrido";
-import type { EstadoCuenta, Moneda, Propiedad } from "../types/models";
+import { MONEDAS, type EstadoCuenta, type Moneda, type Propiedad } from "../types/models";
 import type { RootStackParamList, TabParamList } from "../navigation/types";
+
+function formatoVista(monto: number, moneda: Moneda, aproximado: boolean): string {
+  const texto = formatoMoneda(monto, moneda);
+  return aproximado ? `≈ ${texto}` : texto;
+}
+
+function textoIncluye(convertidos: { monto: number; moneda: Moneda }[]): string | null {
+  if (convertidos.length === 0) return null;
+  return `Incluye ${convertidos.map((item) => formatoMoneda(item.monto, item.moneda)).join(" · ")} convertidos`;
+}
+
+function SelectorMoneda({
+  valor,
+  onChange,
+  opciones = [...MONEDAS],
+}: {
+  valor: Moneda;
+  onChange: (moneda: Moneda) => void;
+  opciones?: Moneda[];
+}) {
+  return (
+    <View style={estilos.selector}>
+      {opciones.map((moneda) => {
+        const activo = moneda === valor;
+        return (
+          <Pressable
+            key={moneda}
+            accessibilityRole="button"
+            accessibilityState={{ selected: activo }}
+            onPress={() => onChange(moneda)}
+            style={[estilos.chip, activo && estilos.chipActivo]}
+          >
+            <Text style={[tipo.filtro, estilos.chipTexto, activo && estilos.chipTextoActivo]}>{moneda}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, "Inicio">,
@@ -85,21 +126,43 @@ export function ResumenScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const aireMenu = insets.bottom + ALTO_MENU;
   const { datos, errorCarga } = useDatos();
+  const { cotizacion, ultimoError } = useCotizacion();
   const cartera = useCartera();
   const { general } = cartera;
   const { reducir, definido } = useMovimiento();
   const ordenadas = ordenarPropiedades(datos.propiedades, cartera.porId);
   const mes = resumenDelMes(datos, cartera.hoy, cartera);
+  const saldo = useMemo(() => saldoTotalRestante(cartera), [cartera]);
   const proximo = proximosVencimientos(datos, cartera.hoy, 1, cartera)[0];
   const hayPropiedades = datos.propiedades.length > 0;
   const preparado = definido && recorrido.asentado;
-  const [monedaMes, setMonedaMes] = useState<Moneda>(mes[0]?.moneda ?? "ARS");
-  const movimiento = mes.find((item) => item.moneda === monedaMes) ?? mes[0];
-
-  useEffect(() => {
-    if (mes.length === 0) return;
-    if (!mes.some((item) => item.moneda === monedaMes)) setMonedaMes(mes[0].moneda);
-  }, [mes, monedaMes]);
+  const [monedaVista, setMonedaVista] = useState<Moneda>("ARS");
+  const vistaMes = useMemo(() => totalesVista(mes, monedaVista, cotizacion), [mes, monedaVista, cotizacion]);
+  const vistaSaldo = useMemo(
+    () => totalesVista(saldo.porMoneda, monedaVista, cotizacion),
+    [saldo.porMoneda, monedaVista, cotizacion],
+  );
+  const hayMes = mes.length > 0;
+  const haySaldo = saldo.porMoneda.length > 0 || saldo.planIncompleto;
+  const movimientoOriginal = mes.find((item) => item.moneda === monedaVista) ?? mes[0];
+  const incluyeMes = textoIncluye([...vistaMes.aPagar.convertidos, ...vistaMes.aCobrar.convertidos]);
+  const incluyeSaldo = textoIncluye([...vistaSaldo.aPagar.convertidos, ...vistaSaldo.aCobrar.convertidos]);
+  const omitidosMes = [...vistaMes.aPagar.omitidos, ...vistaMes.aCobrar.omitidos];
+  const omitidosSaldo = [...vistaSaldo.aPagar.omitidos, ...vistaSaldo.aCobrar.omitidos];
+  const huboErrorActualizacion = ultimoError != null;
+  const estadoCotizacion = textoEstadoCotizacion(cotizacion, huboErrorActualizacion);
+  const pieEstadoInicio =
+    estadoCotizacion ??
+    (hayMes || haySaldo
+      ? `Sin cotización: montos en moneda original${
+          omitidosMes.length > 0 || omitidosSaldo.length > 0
+            ? ` · sin convertir ${[...omitidosMes, ...omitidosSaldo]
+                .map((item) => formatoMoneda(item.monto, item.moneda))
+                .filter((texto, indice, todos) => todos.indexOf(texto) === indice)
+                .join(" · ")}`
+            : ""
+        }.`
+      : null);
 
   function agregar() {
     navigation.navigate("PropiedadForm", {});
@@ -220,60 +283,104 @@ export function ResumenScreen({ navigation }: Props) {
                   <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Resumen del mes</Text>
                   <Text style={[tipo.negrita, estilos.mes]}>{tituloMes(cartera.hoy)}</Text>
                 </View>
-                {mes.length === 0 || !movimiento ? (
+                {!hayMes ? (
                   <Text style={[tipo.texto, estilos.ayuda]}>
                     Este mes no hay cuotas pendientes de pagar ni de cobrar.
                   </Text>
                 ) : (
                   <>
-                    {mes.length > 1 ? (
-                      <View style={estilos.selector}>
-                        {mes.map((item) => {
-                          const activo = item.moneda === monedaMes;
-                          return (
-                            <Pressable
-                              key={item.moneda}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected: activo }}
-                              onPress={() => setMonedaMes(item.moneda)}
-                              style={[estilos.chip, activo && estilos.chipActivo]}
-                            >
-                              <Text style={[tipo.filtro, estilos.chipTexto, activo && estilos.chipTextoActivo]}>
-                                {item.moneda}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    ) : (
-                      <Text style={[tipo.semi, estilos.moneda]}>{movimiento.moneda}</Text>
-                    )}
+                    <SelectorMoneda valor={monedaVista} onChange={setMonedaVista} />
                     <View style={estilos.par}>
                       <View style={estilos.metrica}>
                         <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A pagar</Text>
                         <Text style={[tipo.numero, estilos.metricaValor]}>
-                          {formatoMoneda(movimiento.aPagar, movimiento.moneda)}
+                          {formatoVista(vistaMes.aPagar.total, monedaVista, vistaMes.aPagar.huboConversion)}
                         </Text>
                       </View>
-                      <View style={estilos.metrica}>
-                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar por ventas</Text>
-                        <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
-                          {formatoMoneda(movimiento.ventas, movimiento.moneda)}
-                        </Text>
-                      </View>
-                      <View style={estilos.metrica}>
-                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar por alquileres</Text>
-                        <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
-                          {formatoMoneda(movimiento.alquileres, movimiento.moneda)}
-                        </Text>
+                      <View style={estilos.metricaColumna}>
+                        <View style={estilos.metrica}>
+                          <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar</Text>
+                          <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
+                            {formatoVista(vistaMes.aCobrar.total, monedaVista, vistaMes.aCobrar.huboConversion)}
+                          </Text>
+                        </View>
+                        {incluyeMes ? <Text style={[tipo.texto, estilos.desglose]}>{incluyeMes}</Text> : null}
+                        {!cotizacion && movimientoOriginal && movimientoOriginal.aCobrar > 0 &&
+                        (movimientoOriginal.ventas > 0 || movimientoOriginal.alquileres > 0) &&
+                        movimientoOriginal.moneda === monedaVista ? (
+                          <Text style={[tipo.texto, estilos.desglose]}>
+                            {[
+                              movimientoOriginal.ventas > 0
+                                ? `Ventas ${formatoMoneda(movimientoOriginal.ventas, movimientoOriginal.moneda)}`
+                                : null,
+                              movimientoOriginal.alquileres > 0
+                                ? `Alquileres ${formatoMoneda(movimientoOriginal.alquileres, movimientoOriginal.moneda)}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </Text>
+                        ) : null}
                       </View>
                     </View>
+                    {pieEstadoInicio ? (
+                      <Text
+                        style={[
+                          tipo.texto,
+                          huboErrorActualizacion ? estilos.desgloseAviso : estilos.desglose,
+                        ]}
+                      >
+                        {pieEstadoInicio}
+                      </Text>
+                    ) : null}
                   </>
                 )}
               </View>
             </Seccion>
 
-            <Seccion indice={4} preparado={preparado} reducir={reducir}>
+            {haySaldo ? (
+              <Seccion indice={4} preparado={preparado} reducir={reducir}>
+                <View style={estilos.tarjeta}>
+                  <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Saldo total restante</Text>
+                  <SelectorMoneda valor={monedaVista} onChange={setMonedaVista} />
+                  <View style={estilos.par}>
+                    <View style={estilos.metrica}>
+                      <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A pagar</Text>
+                      <Text style={[tipo.numero, estilos.metricaValor]}>
+                        {formatoVista(vistaSaldo.aPagar.total, monedaVista, vistaSaldo.aPagar.huboConversion)}
+                      </Text>
+                    </View>
+                    <View style={estilos.metricaColumna}>
+                      <View style={estilos.metrica}>
+                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar</Text>
+                        <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
+                          {formatoVista(vistaSaldo.aCobrar.total, monedaVista, vistaSaldo.aCobrar.huboConversion)}
+                        </Text>
+                      </View>
+                      {incluyeSaldo ? <Text style={[tipo.texto, estilos.desglose]}>{incluyeSaldo}</Text> : null}
+                    </View>
+                  </View>
+                  {!hayMes && pieEstadoInicio ? (
+                    <Text
+                      style={[
+                        tipo.texto,
+                        huboErrorActualizacion ? estilos.desgloseAviso : estilos.desglose,
+                      ]}
+                    >
+                      {pieEstadoInicio}
+                    </Text>
+                  ) : null}
+                  <Text style={[tipo.texto, estilos.desglose]}>Compra y venta en cuotas. No incluye alquileres.</Text>
+                  {saldo.planIncompleto ? (
+                    <Text style={[tipo.texto, estilos.avisoPlan]}>
+                      Hay propiedades con plan incompleto, el saldo puede ser mayor.
+                    </Text>
+                  ) : null}
+                </View>
+              </Seccion>
+            ) : null}
+
+            <Seccion indice={haySaldo ? 5 : 4} preparado={preparado} reducir={reducir}>
               <Text style={[tipo.cartel, estilos.carruselTitulo]}>Tus propiedades</Text>
               <ScrollView
                 horizontal
@@ -758,6 +865,9 @@ const estilos = StyleSheet.create({
   par: {
     gap: 8,
   },
+  metricaColumna: {
+    gap: 4,
+  },
   metrica: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -768,6 +878,24 @@ const estilos = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 10,
     gap: 4,
+  },
+  desglose: {
+    color: "rgba(255,255,255,0.92)",
+    fontSize: 14,
+    lineHeight: 20,
+    paddingHorizontal: 4,
+  },
+  desgloseAviso: {
+    color: "#F3C2BA",
+    fontSize: 14,
+    lineHeight: 20,
+    paddingHorizontal: 4,
+  },
+  avisoPlan: {
+    color: AMBAR,
+    fontSize: 14,
+    lineHeight: 20,
+    paddingHorizontal: 4,
   },
   metricaEtiqueta: {
     color: "rgba(255,255,255,0.78)",
