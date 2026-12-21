@@ -34,6 +34,18 @@ type CotizacionContextValue = {
 
 const CotizacionContext = createContext<CotizacionContextValue | null>(null);
 
+const SEIS_HORAS_MS = 6 * 60 * 60 * 1000;
+const INTERVALO_REINTENTO_MS = 30_000;
+const MAX_REINTENTOS_SIN_COTIZACION = 5;
+
+function cotizacionVencida(prefs: PreferenciasCotizacion, ahora = Date.now()): boolean {
+  const iso = prefs.cache?.guardadoEn ?? prefs.cache?.fechaActualizacion;
+  if (!iso) return true;
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return true;
+  return ahora - ts > SEIS_HORAS_MS;
+}
+
 export function CotizacionProvider({ children }: { children: ReactNode }) {
   const [listo, setListo] = useState(false);
   const [prefs, setPrefs] = useState<PreferenciasCotizacion>(PREFERENCIAS_COTIZACION_VACIAS);
@@ -41,8 +53,11 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
   const [ultimoError, setUltimoError] = useState<string | null>(null);
   const [actualizando, setActualizando] = useState(false);
   const prefsRef = useRef(prefs);
+  const ultimoErrorRef = useRef<string | null>(null);
   const refresco = useRef<Promise<ResultadoActualizacionCotizacion> | null>(null);
   const montado = useRef(true);
+  const intentosSinCotizacion = useRef(0);
+  const appEnPrimerPlano = useRef(AppState.currentState === "active");
 
   useEffect(() => {
     montado.current = true;
@@ -55,6 +70,10 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
     prefsRef.current = prefs;
   }, [prefs]);
 
+  useEffect(() => {
+    ultimoErrorRef.current = ultimoError;
+  }, [ultimoError]);
+
   const aplicarResultado = useCallback((resultado: ResultadoActualizacionCotizacion) => {
     if (!montado.current) {
       logCotizacion("Resultado ignorado: provider desmontado");
@@ -64,6 +83,7 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
       // No pisar prefs: el snapshot del fetch puede ser anterior a un setManual / setTipo.
       const intactas = prefsTrasActualizacion(prefsRef.current, { ok: false });
       prefsRef.current = intactas;
+      ultimoErrorRef.current = resultado.error;
       setUltimoError(resultado.error);
       warnCotizacion("Fetch falló (prefs actuales intactas):", resultado.error, "| prefs actuales:", {
         tipo: intactas.tipo,
@@ -90,7 +110,9 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
     prefsRef.current = merged;
     setPrefs(merged);
     setDesdeRed(true);
+    ultimoErrorRef.current = null;
     setUltimoError(null);
+    intentosSinCotizacion.current = 0;
     void guardarPreferenciasCotizacion(merged);
   }, []);
 
@@ -121,12 +143,31 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
     [aplicarResultado],
   );
 
-  const actualizarEnSegundoPlano = useCallback(() => {
+  const actualizarEnSegundoPlano = useCallback(
+    (motivo = "segundo-plano") => {
+      if (prefsRef.current.manualActiva) {
+        logCotizacion("Skip refresh:", motivo, "→ cotización manual activa");
+        return;
+      }
+      void correrFetch(motivo, false);
+    },
+    [correrFetch],
+  );
+
+  /** Al volver a primer plano: reintenta si falló la última o la cotización tiene > 6 h. */
+  const reintentarAlVolverActiva = useCallback(() => {
     if (prefsRef.current.manualActiva) {
-      logCotizacion("Skip refresh en segundo plano: cotización manual activa");
+      logCotizacion("Skip AppState active: cotización manual activa");
       return;
     }
-    void correrFetch("segundo-plano/AppState", false);
+    const falloPrevio = ultimoErrorRef.current != null;
+    const vencida = cotizacionVencida(prefsRef.current);
+    if (!falloPrevio && !vencida) {
+      logCotizacion("Skip AppState active: cotización ok y fresca (<6h)");
+      return;
+    }
+    logCotizacion("Reintento AppState active", { falloPrevio, vencida });
+    void correrFetch("appstate-active", false);
   }, [correrFetch]);
 
   const actualizarAhora = useCallback(async () => {
@@ -189,10 +230,42 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const escucha = AppState.addEventListener("change", (estado) => {
       logCotizacion("AppState →", estado);
-      if (estado === "active") actualizarEnSegundoPlano();
+      appEnPrimerPlano.current = estado === "active";
+      if (estado === "active") reintentarAlVolverActiva();
     });
     return () => escucha.remove();
-  }, [actualizarEnSegundoPlano]);
+  }, [reintentarAlVolverActiva]);
+
+  // Mientras no haya cotización válida (ni manual ni caché): reintento cada 30s, máx. 5.
+  useEffect(() => {
+    if (!listo) return;
+    if (prefs.manualActiva) return;
+    if (cotizacionEfectiva(prefs) != null) {
+      intentosSinCotizacion.current = 0;
+      return;
+    }
+
+    const id = setInterval(() => {
+      if (!montado.current || !appEnPrimerPlano.current) return;
+      if (prefsRef.current.manualActiva) return;
+      if (cotizacionEfectiva(prefsRef.current) != null) {
+        intentosSinCotizacion.current = 0;
+        return;
+      }
+      if (intentosSinCotizacion.current >= MAX_REINTENTOS_SIN_COTIZACION) {
+        logCotizacion("Reintentos sin cotización agotados (máx.", MAX_REINTENTOS_SIN_COTIZACION, ")");
+        return;
+      }
+      intentosSinCotizacion.current += 1;
+      logCotizacion("Reintento periódico sin cotización", {
+        intento: intentosSinCotizacion.current,
+        max: MAX_REINTENTOS_SIN_COTIZACION,
+      });
+      void correrFetch(`polling-sin-cotizacion-${intentosSinCotizacion.current}`, false);
+    }, INTERVALO_REINTENTO_MS);
+
+    return () => clearInterval(id);
+  }, [correrFetch, listo, prefs]);
 
   const setTipo = useCallback(
     async (tipo: TipoDolar) => {
@@ -231,7 +304,9 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
       };
       await persistir(base);
       if (activa) {
+        ultimoErrorRef.current = null;
         setUltimoError(null);
+        intentosSinCotizacion.current = 0;
         logCotizacion("setManual activo y persistido", {
           manualActiva: base.manualActiva,
           manualValor: base.manualValor,
@@ -239,7 +314,7 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
         });
       } else {
         logCotizacion("setManual desactivado; se pedirá API en segundo plano");
-        actualizarEnSegundoPlano();
+        actualizarEnSegundoPlano("manual-desactivada");
       }
     },
     [actualizarEnSegundoPlano, persistir],
