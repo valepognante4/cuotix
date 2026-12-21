@@ -200,6 +200,7 @@ export const ETIQUETA_INMUEBLE: Record<TipoInmueble, string> = {
   departamento: "Departamento",
   terreno: "Terreno",
   local: "Local",
+  galpon: "Galpón",
 };
 
 export function fraseEstado(estado: EstadoCuenta, total: number, atrasadas: number): string {

@@ -23,7 +23,7 @@ export type EstadoPropiedad = EstadoComercial | (typeof ESTADOS_PROPIEDAD)[numbe
 export const MONEDAS = ["ARS", "USD"] as const;
 export type Moneda = (typeof MONEDAS)[number];
 
-export const TIPOS_INMUEBLE = ["casa", "departamento", "terreno", "local"] as const;
+export const TIPOS_INMUEBLE = ["casa", "departamento", "terreno", "local", "galpon"] as const;
 export type TipoInmueble = (typeof TIPOS_INMUEBLE)[number];
 
 export const TIPOS_PAGO = ["cuota", "impuesto"] as const;
