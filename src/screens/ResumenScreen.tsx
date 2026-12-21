@@ -25,6 +25,7 @@ import { textoEstadoCotizacion, totalesVista } from "../domain/cotizacion";
 import { formatoFecha, formatoMoneda, tituloMes } from "../domain/format";
 import { ordenarPropiedades, proximosVencimientos, resumenDelMes, saldoTotalRestante } from "../domain/estadoCuenta";
 import type { ResumenPropiedad } from "../domain/estadoCuenta";
+import { SelectorTipoDolarSheet } from "../components/SelectorTipoDolarSheet";
 import { Aviso } from "../components/piezas";
 import { uriDeFoto } from "../storage/fotos";
 import { composicion, tipo } from "../theme/tema";
@@ -126,7 +127,7 @@ export function ResumenScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const aireMenu = insets.bottom + ALTO_MENU;
   const { datos, errorCarga } = useDatos();
-  const { cotizacion, ultimoError } = useCotizacion();
+  const { cotizacion, ultimoError, prefs, setTipo } = useCotizacion();
   const cartera = useCartera();
   const { general } = cartera;
   const { reducir, definido } = useMovimiento();
@@ -137,6 +138,7 @@ export function ResumenScreen({ navigation }: Props) {
   const hayPropiedades = datos.propiedades.length > 0;
   const preparado = definido && recorrido.asentado;
   const [monedaVista, setMonedaVista] = useState<Moneda>("ARS");
+  const [selectorDolarAbierto, setSelectorDolarAbierto] = useState(false);
   const vistaMes = useMemo(() => totalesVista(mes, monedaVista, cotizacion), [mes, monedaVista, cotizacion]);
   const vistaSaldo = useMemo(
     () => totalesVista(saldo.porMoneda, monedaVista, cotizacion),
@@ -150,7 +152,7 @@ export function ResumenScreen({ navigation }: Props) {
   const omitidosMes = [...vistaMes.aPagar.omitidos, ...vistaMes.aCobrar.omitidos];
   const omitidosSaldo = [...vistaSaldo.aPagar.omitidos, ...vistaSaldo.aCobrar.omitidos];
   const huboErrorActualizacion = ultimoError != null;
-  const estadoCotizacion = textoEstadoCotizacion(cotizacion, huboErrorActualizacion);
+  const estadoCotizacion = textoEstadoCotizacion(cotizacion, huboErrorActualizacion, prefs.tipo);
   const pieEstadoInicio =
     estadoCotizacion ??
     (hayMes || haySaldo
@@ -324,14 +326,21 @@ export function ResumenScreen({ navigation }: Props) {
                       </View>
                     </View>
                     {pieEstadoInicio ? (
-                      <Text
-                        style={[
-                          tipo.texto,
-                          huboErrorActualizacion ? estilos.desgloseAviso : estilos.desglose,
-                        ]}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Cambiar tipo de dólar"
+                        onPress={() => setSelectorDolarAbierto(true)}
                       >
-                        {pieEstadoInicio}
-                      </Text>
+                        <Text
+                          style={[
+                            tipo.texto,
+                            huboErrorActualizacion ? estilos.desgloseAviso : estilos.desglose,
+                            estilos.desgloseTocable,
+                          ]}
+                        >
+                          {pieEstadoInicio}
+                        </Text>
+                      </Pressable>
                     ) : null}
                   </>
                 )}
@@ -361,14 +370,21 @@ export function ResumenScreen({ navigation }: Props) {
                     </View>
                   </View>
                   {!hayMes && pieEstadoInicio ? (
-                    <Text
-                      style={[
-                        tipo.texto,
-                        huboErrorActualizacion ? estilos.desgloseAviso : estilos.desglose,
-                      ]}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Cambiar tipo de dólar"
+                      onPress={() => setSelectorDolarAbierto(true)}
                     >
-                      {pieEstadoInicio}
-                    </Text>
+                      <Text
+                        style={[
+                          tipo.texto,
+                          huboErrorActualizacion ? estilos.desgloseAviso : estilos.desglose,
+                          estilos.desgloseTocable,
+                        ]}
+                      >
+                        {pieEstadoInicio}
+                      </Text>
+                    </Pressable>
                   ) : null}
                   <Text style={[tipo.texto, estilos.desglose]}>Compra y venta en cuotas. No incluye alquileres.</Text>
                   {saldo.planIncompleto ? (
@@ -438,6 +454,13 @@ export function ResumenScreen({ navigation }: Props) {
           <Ionicons name="add" size={30} color={TINTA} />
         </Pressable>
       ) : null}
+
+      <SelectorTipoDolarSheet
+        visible={selectorDolarAbierto}
+        prefs={prefs}
+        onClose={() => setSelectorDolarAbierto(false)}
+        onElegir={(tipoDolar) => void setTipo(tipoDolar)}
+      />
     </View>
   );
 }
@@ -884,6 +907,10 @@ const estilos = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     paddingHorizontal: 4,
+  },
+  desgloseTocable: {
+    textDecorationLine: "underline",
+    textDecorationColor: "rgba(242,179,93,0.55)",
   },
   desgloseAviso: {
     color: "#F3C2BA",

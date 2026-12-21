@@ -12,36 +12,44 @@ export function warnCotizacion(...args: unknown[]): void {
   if (DEBUG_COTIZACION) console.warn("[cotizacion]", ...args);
 }
 
-/** Tipos que ofrecemos en Ajustes. `bolsa` es el MEP en dolarapi.com. */
-export const TIPOS_DOLAR = ["oficial", "blue", "bolsa"] as const;
+/**
+ * Tipos de dolarapi.com que ofrecemos.
+ * oficial = BNA, blue = Blue, bolsa = MEP, contadoconliqui = CCL.
+ * Conversión siempre con precio `venta`.
+ */
+export const TIPOS_DOLAR = ["oficial", "blue", "bolsa", "contadoconliqui"] as const;
 export type TipoDolar = (typeof TIPOS_DOLAR)[number];
 
-/** Poné `true` para volver a mostrar el chip MEP en Ajustes. */
-export const MOSTRAR_MEP = false;
+/** Selector visible (MEP y CCL incluidos). */
+export const TIPOS_DOLAR_VISIBLE: readonly TipoDolar[] = TIPOS_DOLAR;
 
-/** Chips cortos en Ajustes. */
+/** Chips cortos. */
 export const ETIQUETA_CHIP_DOLAR: Record<TipoDolar, string> = {
   oficial: "Oficial",
   blue: "Blue",
   bolsa: "MEP",
+  contadoconliqui: "CCL",
 };
 
-/** Rótulo al mostrar la cotización usada (Inicio / Vencimientos / Ajustes). */
+/** Rótulo al mostrar la cotización usada. */
 export const ETIQUETA_DOLAR: Record<TipoDolar, string> = {
   oficial: "Dólar oficial (BNA)",
   blue: "Dólar Blue",
   bolsa: "Dólar MEP",
+  contadoconliqui: "Dólar CCL",
 };
 
-/** Tipos visibles en el selector de Ajustes (MEP oculto mientras el fallback no lo soporte). */
-export const TIPOS_DOLAR_VISIBLE: readonly TipoDolar[] = MOSTRAR_MEP
-  ? TIPOS_DOLAR
-  : TIPOS_DOLAR.filter((t) => t !== "bolsa");
-
-/** Por defecto: dólar oficial BNA. Conversión siempre con precio venta. */
+/** Por defecto: dólar oficial BNA. */
 export const TIPO_DOLAR_DEFAULT: TipoDolar = "oficial";
 
 export type OrigenCotizacion = "api" | "cache" | "manual";
+
+export type CacheCotizacionTipo = {
+  venta: number;
+  compra?: number;
+  fechaActualizacion: string;
+  guardadoEn: string;
+};
 
 /** Cotización efectiva para convertir (siempre el precio venta). */
 export interface CotizacionActiva {
@@ -59,27 +67,45 @@ export interface PreferenciasCotizacion {
   manualValor?: number;
   /** ISO de cuando se guardó el valor manual. */
   manualActualizadoEn?: string;
-  /** Última respuesta de la API guardada (por tipo). */
-  cache?: {
-    tipo: TipoDolar;
-    venta: number;
-    compra?: number;
-    fechaActualizacion: string;
-    guardadoEn: string;
-  };
+  /** Caché independiente por tipo (nunca mezclar valores entre tipos). */
+  cachePorTipo: Partial<Record<TipoDolar, CacheCotizacionTipo>>;
 }
 
 export const PREFERENCIAS_COTIZACION_VACIAS: PreferenciasCotizacion = {
   tipo: TIPO_DOLAR_DEFAULT,
   manualActiva: false,
+  cachePorTipo: {},
 };
 
 export function esTipoDolar(valor: unknown): valor is TipoDolar {
   return typeof valor === "string" && (TIPOS_DOLAR as readonly string[]).includes(valor);
 }
 
+function entradaCacheValida(valor: unknown): CacheCotizacionTipo | null {
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)) return null;
+  const c = valor as Record<string, unknown>;
+  const venta = typeof c.venta === "number" ? c.venta : Number(c.venta);
+  const fechaOk =
+    typeof c.fechaActualizacion === "string" &&
+    c.fechaActualizacion.trim().length > 0 &&
+    !Number.isNaN(Date.parse(c.fechaActualizacion));
+  if (!(Number.isFinite(venta) && venta > 0 && fechaOk)) return null;
+  return {
+    venta,
+    compra: typeof c.compra === "number" && c.compra > 0 ? c.compra : undefined,
+    fechaActualizacion: c.fechaActualizacion as string,
+    guardadoEn:
+      typeof c.guardadoEn === "string" && !Number.isNaN(Date.parse(c.guardadoEn))
+        ? c.guardadoEn
+        : (c.fechaActualizacion as string),
+  };
+}
+
 /** Interpreta un ítem de dolarapi.com. Usa solo `venta`. */
-export function parsearRespuestaDolar(valor: unknown, esperado?: TipoDolar): { tipo: TipoDolar; venta: number; compra?: number; fechaActualizacion: string } | null {
+export function parsearRespuestaDolar(
+  valor: unknown,
+  esperado?: TipoDolar,
+): { tipo: TipoDolar; venta: number; compra?: number; fechaActualizacion: string } | null {
   if (!valor || typeof valor !== "object" || Array.isArray(valor)) return null;
   const fila = valor as Record<string, unknown>;
   if (!esTipoDolar(fila.casa)) return null;
@@ -97,7 +123,7 @@ export function parsearRespuestaDolar(valor: unknown, esperado?: TipoDolar): { t
 
 export function preferenciasValidas(valor: unknown): PreferenciasCotizacion {
   if (!valor || typeof valor !== "object" || Array.isArray(valor)) {
-    return { ...PREFERENCIAS_COTIZACION_VACIAS };
+    return { ...PREFERENCIAS_COTIZACION_VACIAS, cachePorTipo: {} };
   }
   const raw = valor as Record<string, unknown>;
   const tipo = esTipoDolar(raw.tipo) ? raw.tipo : TIPO_DOLAR_DEFAULT;
@@ -107,33 +133,37 @@ export function preferenciasValidas(valor: unknown): PreferenciasCotizacion {
     Number.isFinite(manualValorRaw) && manualValorRaw > 0 ? redondearMoneda(manualValorRaw) : undefined;
   const manualActualizadoEn =
     typeof raw.manualActualizadoEn === "string" ? raw.manualActualizadoEn : undefined;
-  let cache: PreferenciasCotizacion["cache"];
-  if (raw.cache && typeof raw.cache === "object" && !Array.isArray(raw.cache)) {
-    const c = raw.cache as Record<string, unknown>;
-    const venta = typeof c.venta === "number" ? c.venta : Number(c.venta);
-    const fechaOk =
-      typeof c.fechaActualizacion === "string" &&
-      c.fechaActualizacion.trim().length > 0 &&
-      !Number.isNaN(Date.parse(c.fechaActualizacion));
-    if (esTipoDolar(c.tipo) && Number.isFinite(venta) && venta > 0 && fechaOk) {
-      cache = {
-        tipo: c.tipo,
-        venta,
-        compra: typeof c.compra === "number" && c.compra > 0 ? c.compra : undefined,
-        fechaActualizacion: c.fechaActualizacion as string,
-        guardadoEn:
-          typeof c.guardadoEn === "string" && !Number.isNaN(Date.parse(c.guardadoEn))
-            ? c.guardadoEn
-            : (c.fechaActualizacion as string),
-      };
-    } else {
-      warnCotizacion("preferenciasValidas: caché ignorado (formato viejo/inválido)", c);
+
+  const cachePorTipo: Partial<Record<TipoDolar, CacheCotizacionTipo>> = {};
+
+  // Formato nuevo: cachePorTipo
+  if (raw.cachePorTipo && typeof raw.cachePorTipo === "object" && !Array.isArray(raw.cachePorTipo)) {
+    const mapa = raw.cachePorTipo as Record<string, unknown>;
+    for (const clave of Object.keys(mapa)) {
+      if (!esTipoDolar(clave)) continue;
+      const entrada = entradaCacheValida(mapa[clave]);
+      if (entrada) cachePorTipo[clave] = entrada;
+      else warnCotizacion("preferenciasValidas: caché de tipo ignorado", clave, mapa[clave]);
     }
   }
-  return { tipo, manualActiva, manualValor, manualActualizadoEn, cache };
+
+  // Migración formato viejo: un solo `cache`
+  if (raw.cache && typeof raw.cache === "object" && !Array.isArray(raw.cache)) {
+    const c = raw.cache as Record<string, unknown>;
+    if (esTipoDolar(c.tipo)) {
+      const entrada = entradaCacheValida(c);
+      if (entrada && cachePorTipo[c.tipo] == null) {
+        cachePorTipo[c.tipo] = entrada;
+      }
+    } else {
+      warnCotizacion("preferenciasValidas: caché legacy ignorado (formato viejo/inválido)", c);
+    }
+  }
+
+  return { tipo, manualActiva, manualValor, manualActualizadoEn, cachePorTipo };
 }
 
-/** Prioridad: manual activo → caché del tipo elegido → null. */
+/** Prioridad: manual activo → caché del tipo elegido → null. Nunca usa caché de otro tipo. */
 export function cotizacionEfectiva(prefs: PreferenciasCotizacion): CotizacionActiva | null {
   if (prefs.manualActiva && prefs.manualValor != null && prefs.manualValor > 0) {
     return {
@@ -143,16 +173,23 @@ export function cotizacionEfectiva(prefs: PreferenciasCotizacion): CotizacionAct
       fechaActualizacion: prefs.manualActualizadoEn ?? new Date().toISOString(),
     };
   }
-  if (prefs.cache && prefs.cache.tipo === prefs.tipo && prefs.cache.venta > 0) {
+  const entrada = prefs.cachePorTipo?.[prefs.tipo];
+  if (entrada && entrada.venta > 0) {
     return {
-      tipo: prefs.cache.tipo,
-      venta: prefs.cache.venta,
-      // Tras un fetch exitoso el origen real es "api"; al leer de disco se muestra como caché.
+      tipo: prefs.tipo,
+      venta: entrada.venta,
       origen: "cache",
-      fechaActualizacion: prefs.cache.fechaActualizacion,
+      fechaActualizacion: entrada.fechaActualizacion,
     };
   }
   return null;
+}
+
+export function cacheDeTipo(
+  prefs: PreferenciasCotizacion,
+  tipo: TipoDolar,
+): CacheCotizacionTipo | undefined {
+  return prefs.cachePorTipo?.[tipo];
 }
 
 export interface ResultadoConversion {
@@ -250,23 +287,23 @@ export function textoCotizacion(cotizacion: CotizacionActiva | null): string | n
 }
 
 /**
- * Mensaje de estado para la UI (Inicio / Ajustes).
- * Si falló la actualización: texto claro de sin conexión; con caché, indica la fecha usada.
- * Sin error: misma línea que `textoCotizacion`.
+ * Mensaje de estado para la UI.
+ * Sin cotización del tipo elegido tras un fallo: montos en moneda original.
  */
 export function textoEstadoCotizacion(
   cotizacion: CotizacionActiva | null,
   huboErrorActualizacion: boolean,
+  tipoElegido?: TipoDolar,
 ): string | null {
   if (huboErrorActualizacion) {
-    const base = "No se pudo actualizar la cotización (sin conexión).";
     if (cotizacion?.origen === "manual") {
-      return `${base} Se sigue usando la cotización manual.`;
+      return "No se pudo actualizar la cotización (sin conexión). Se sigue usando la cotización manual.";
     }
     if (cotizacion) {
-      return `${base} Usando el último valor guardado del ${textoFechaCotizacion(cotizacion.fechaActualizacion)}.`;
+      return `No se pudo actualizar la cotización (sin conexión). Usando el último valor guardado del ${textoFechaCotizacion(cotizacion.fechaActualizacion)}.`;
     }
-    return base;
+    const nombre = tipoElegido ? ETIQUETA_DOLAR[tipoElegido] : "dólar";
+    return `No se pudo obtener el ${nombre}. Usando montos en su moneda original.`;
   }
   return textoCotizacion(cotizacion);
 }
@@ -286,19 +323,24 @@ export function textoFechaCotizacion(iso: string): string {
 }
 
 export const URL_DOLAR = (tipo: TipoDolar) => `https://dolarapi.com/v1/dolares/${tipo}`;
+export const URL_DOLAR_LISTA = "https://dolarapi.com/v1/dolares";
 
-/** Fallback oficial/blue (no trae MEP). Usa `value_sell` como precio venta. */
+/** Fallback oficial/blue (no trae MEP ni CCL). Usa `value_sell` como precio venta. */
 export const URL_BLUELYTICS = "https://api.bluelytics.com.ar/v2/latest";
+
+export function soportaFallbackBluelytics(tipo: TipoDolar): boolean {
+  return tipo === "oficial" || tipo === "blue";
+}
 
 /**
  * Interpreta bluelytics.com.ar/v2/latest.
- * Solo Oficial y Blue; MEP (`bolsa`) no existe ahí → null.
+ * Solo Oficial y Blue; MEP/CCL no existen ahí → null.
  */
 export function parsearRespuestaBluelytics(
   valor: unknown,
   esperado: TipoDolar,
 ): { tipo: TipoDolar; venta: number; compra?: number; fechaActualizacion: string } | null {
-  if (esperado === "bolsa") return null;
+  if (!soportaFallbackBluelytics(esperado)) return null;
   if (!valor || typeof valor !== "object" || Array.isArray(valor)) return null;
   const root = valor as Record<string, unknown>;
   const bloque = root[esperado];
@@ -316,15 +358,22 @@ export function parsearRespuestaBluelytics(
   return { tipo: esperado, venta, compra, fechaActualizacion: fecha };
 }
 
-/** Tras un fetch: OK incorpora caché; fallo deja prefs intactas (no apaga manual). */
+export type EntradaCacheActualizacion = CacheCotizacionTipo & { tipo: TipoDolar };
+
+/** Tras un fetch: OK incorpora caché de ESE tipo; fallo deja prefs intactas (no apaga manual ni cambia tipo). */
 export function prefsTrasActualizacion(
   actuales: PreferenciasCotizacion,
-  actualizacion:
-    | { ok: true; cache: NonNullable<PreferenciasCotizacion["cache"]> }
-    | { ok: false },
+  actualizacion: { ok: true; cache: EntradaCacheActualizacion } | { ok: false },
 ): PreferenciasCotizacion {
   if (!actualizacion.ok) return actuales;
-  return { ...actuales, cache: actualizacion.cache };
+  const { tipo, ...entrada } = actualizacion.cache;
+  return {
+    ...actuales,
+    cachePorTipo: {
+      ...actuales.cachePorTipo,
+      [tipo]: entrada,
+    },
+  };
 }
 
 /** Texto corto para Ajustes: qué se usa hoy en los totales. */

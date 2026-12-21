@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
+  ETIQUETA_DOLAR,
   URL_BLUELYTICS,
   URL_DOLAR,
   cotizacionEfectiva,
@@ -8,15 +9,18 @@ import {
   parsearRespuestaDolar,
   preferenciasValidas,
   prefsTrasActualizacion,
+  soportaFallbackBluelytics,
   warnCotizacion,
   type CotizacionActiva,
+  type EntradaCacheActualizacion,
   type PreferenciasCotizacion,
   type TipoDolar,
   PREFERENCIAS_COTIZACION_VACIAS,
 } from "../domain/cotizacion";
 
-/** v2: descarta cachés con formato viejo/inválido de intentos anteriores. */
-const CLAVE = "cuotix.cotizacion.v2";
+/** v3: caché por tipo. Migra desde v2 si hace falta. */
+const CLAVE = "cuotix.cotizacion.v3";
+const CLAVE_LEGACY = "cuotix.cotizacion.v2";
 const TIMEOUT_MS = 8000;
 
 export type ResultadoActualizacionCotizacion =
@@ -32,26 +36,33 @@ type ParseadoCotizacion = {
 
 export async function cargarPreferenciasCotizacion(): Promise<PreferenciasCotizacion> {
   try {
-    const crudo = await AsyncStorage.getItem(CLAVE);
+    let crudo = await AsyncStorage.getItem(CLAVE);
+    if (crudo == null) {
+      const legacy = await AsyncStorage.getItem(CLAVE_LEGACY);
+      if (legacy != null) {
+        logCotizacion("Migrando preferencias desde", CLAVE_LEGACY);
+        crudo = legacy;
+        const migradas = preferenciasValidas(JSON.parse(legacy));
+        await guardarPreferenciasCotizacion(migradas);
+        return migradas;
+      }
+    }
     logCotizacion("AsyncStorage GET", CLAVE, crudo == null ? "(vacío)" : crudo);
-    if (crudo == null) return { ...PREFERENCIAS_COTIZACION_VACIAS };
+    if (crudo == null) return { ...PREFERENCIAS_COTIZACION_VACIAS, cachePorTipo: {} };
     let parseadoJson: unknown;
     try {
       parseadoJson = JSON.parse(crudo);
     } catch (error) {
       warnCotizacion("JSON de preferencias inválido, se ignora:", mensajeError(error));
       await AsyncStorage.removeItem(CLAVE);
-      return { ...PREFERENCIAS_COTIZACION_VACIAS };
+      return { ...PREFERENCIAS_COTIZACION_VACIAS, cachePorTipo: {} };
     }
     const prefs = preferenciasValidas(parseadoJson);
-    if ((parseadoJson as { cache?: unknown })?.cache != null && prefs.cache == null) {
-      warnCotizacion("Caché en disco inválido o formato viejo → ignorado. Se pedirá de nuevo a la API.");
-    }
     logCotizacion("Preferencias cargadas:", resumenPrefs(prefs));
     return prefs;
   } catch (error) {
     warnCotizacion("No se pudieron leer preferencias:", mensajeError(error));
-    return { ...PREFERENCIAS_COTIZACION_VACIAS };
+    return { ...PREFERENCIAS_COTIZACION_VACIAS, cachePorTipo: {} };
   }
 }
 
@@ -62,8 +73,8 @@ export async function guardarPreferenciasCotizacion(prefs: PreferenciasCotizacio
 }
 
 /**
- * Trae cotización: dolarapi → 1 reintento → bluelytics (oficial/blue).
- * No lanza. No pisa manual: mergea caché sobre lo que hay en disco.
+ * Trae cotización: dolarapi → 1 reintento → bluelytics (solo oficial/blue).
+ * No lanza. No pisa manual ni cambia el tipo elegido: mergea caché de ESE tipo.
  */
 export async function actualizarCotizacionDesdeApi(
   prefs: PreferenciasCotizacion,
@@ -79,16 +90,20 @@ export async function actualizarCotizacionDesdeApi(
   const segundo = await pedirDolarApi(tipo, fetchImpl);
   if (segundo.ok) return persistirParseado(segundo.parseado, prefs);
 
-  if (tipo !== "bolsa") {
+  if (soportaFallbackBluelytics(tipo)) {
     logCotizacion("Fallback bluelytics tras fallos dolarapi");
     const alt = await pedirBluelytics(tipo, fetchImpl);
     if (alt.ok) return persistirParseado(alt.parseado, prefs);
     warnCotizacion("También falló bluelytics:", alt.error);
-    return { ok: false, prefs, error: "No se pudo actualizar la cotización (sin conexión)." };
+  } else {
+    warnCotizacion("Sin fallback bluelytics para", tipo, "→ se usará caché del tipo si existe");
   }
 
-  warnCotizacion("dolarapi falló dos veces y MEP no tiene fallback bluelytics");
-  return { ok: false, prefs, error: "No se pudo actualizar la cotización (sin conexión)." };
+  return {
+    ok: false,
+    prefs,
+    error: `No se pudo obtener el ${ETIQUETA_DOLAR[tipo]}. Usando montos en su moneda original.`,
+  };
 }
 
 async function persistirParseado(
@@ -96,7 +111,7 @@ async function persistirParseado(
   prefsArgumento: PreferenciasCotizacion,
 ): Promise<ResultadoActualizacionCotizacion> {
   const enDisco = await cargarPreferenciasCotizacion();
-  const cache: NonNullable<PreferenciasCotizacion["cache"]> = {
+  const cache: EntradaCacheActualizacion = {
     tipo: parseado.tipo,
     venta: parseado.venta,
     compra: parseado.compra,
@@ -106,8 +121,9 @@ async function persistirParseado(
   const siguientes = prefsTrasActualizacion(enDisco, { ok: true, cache });
   logCotizacion("Merge disco+API antes de guardar", {
     manualActiva: siguientes.manualActiva,
-    manualValor: siguientes.manualValor,
-    cacheVenta: siguientes.cache?.venta,
+    tipoElegido: siguientes.tipo,
+    tipoCache: parseado.tipo,
+    cacheVenta: siguientes.cachePorTipo[parseado.tipo]?.venta,
     prefsArgumentoManual: prefsArgumento.manualActiva,
   });
 
@@ -117,12 +133,13 @@ async function persistirParseado(
   } catch (error) {
     const mensaje = `No se pudo guardar en AsyncStorage: ${mensajeError(error)}`;
     warnCotizacion(mensaje);
-    const cotizacionMemoria = cotizacionDesdeCache(siguientes);
+    const cotizacionMemoria = cotizacionDesdeCache({ ...siguientes, tipo: parseado.tipo });
     if (cotizacionMemoria) return { ok: true, prefs: siguientes, cotizacion: cotizacionMemoria };
     return { ok: false, prefs: enDisco, error: mensaje };
   }
 
-  const cotizacion = cotizacionDesdeCache(siguientes);
+  // Cotización del tipo pedido (puede diferir del tipo elegido si se actualizó otro en background).
+  const cotizacion = cotizacionDesdeCache({ ...siguientes, tipo: parseado.tipo });
   if (!cotizacion) {
     const error = "Se guardó la respuesta pero no se pudo armar la cotización efectiva.";
     warnCotizacion(error, siguientes);
@@ -204,13 +221,12 @@ function resumenPrefs(prefs: PreferenciasCotizacion): Record<string, unknown> {
     tipo: prefs.tipo,
     manualActiva: prefs.manualActiva,
     manualValor: prefs.manualValor,
-    cache: prefs.cache
-      ? {
-          tipo: prefs.cache.tipo,
-          venta: prefs.cache.venta,
-          fechaActualizacion: prefs.cache.fechaActualizacion,
-        }
-      : null,
+    cachePorTipo: Object.fromEntries(
+      Object.entries(prefs.cachePorTipo).map(([k, v]) => [
+        k,
+        v ? { venta: v.venta, fechaActualizacion: v.fechaActualizacion } : null,
+      ]),
+    ),
   };
 }
 

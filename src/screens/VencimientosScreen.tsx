@@ -29,6 +29,7 @@ import { useCotizacion } from "../context/CotizacionContext";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { PantallaBase } from "../components/PantallaBase";
+import { SelectorTipoDolarSheet } from "../components/SelectorTipoDolarSheet";
 import { EtiquetaOperacion, FiltroOperacion } from "../components/Operacion";
 import { ALTO_MENU } from "../ui/recorrido";
 import { composicion, tipo } from "../theme/tema";
@@ -147,6 +148,7 @@ function TarjetaMontos({
   cotizacion,
   estadoCotizacion,
   mostrarEstado,
+  onCambiarTipoDolar,
   aclaracion,
   aviso,
 }: {
@@ -157,6 +159,7 @@ function TarjetaMontos({
   cotizacion: CotizacionActiva | null;
   estadoCotizacion: string | null;
   mostrarEstado: boolean;
+  onCambiarTipoDolar?: () => void;
   aclaracion?: string;
   aviso?: string;
 }) {
@@ -190,14 +193,21 @@ function TarjetaMontos({
             {incluye ? <Text style={[tipo.texto, estilos.resumenAclaracion]}>{incluye}</Text> : null}
           </View>
           {mostrarEstado ? (
-            <Text style={[tipo.texto, estilos.resumenAclaracion]}>
-              {estadoCotizacion ??
-                `Sin cotización: montos en moneda original${
-                  omitidos.length > 0
-                    ? ` · sin convertir ${omitidos.map((item) => formatoMoneda(item.monto, item.moneda)).join(" · ")}`
-                    : ""
-                }.`}
-            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Cambiar tipo de dólar"
+              onPress={onCambiarTipoDolar}
+              disabled={!onCambiarTipoDolar}
+            >
+              <Text style={[tipo.texto, estilos.resumenAclaracion, onCambiarTipoDolar && estilos.resumenTocable]}>
+                {estadoCotizacion ??
+                  `Sin cotización: montos en moneda original${
+                    omitidos.length > 0
+                      ? ` · sin convertir ${omitidos.map((item) => formatoMoneda(item.monto, item.moneda)).join(" · ")}`
+                      : ""
+                  }.`}
+              </Text>
+            </Pressable>
           ) : null}
         </>
       )}
@@ -210,12 +220,13 @@ function TarjetaMontos({
 export function VencimientosScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { datos, registrarPago } = useDatos();
-  const { cotizacion, ultimoError } = useCotizacion();
+  const { cotizacion, ultimoError, prefs, setTipo } = useCotizacion();
   const cartera = useCartera();
   const [filtro, setFiltro] = useState<Filtro>("mes");
   const [operacion, setOperacion] = useState<TipoOperacion | null>(null);
   const [propiedadId, setPropiedadId] = useState<string | null>(null);
   const [monedaVista, setMonedaVista] = useState<Moneda>("ARS");
+  const [selectorDolarAbierto, setSelectorDolarAbierto] = useState(false);
   const [reducir, setReducir] = useState(false);
   const [definido, setDefinido] = useState(false);
   const [enEntrada, setEnEntrada] = useState(true);
@@ -316,8 +327,9 @@ export function VencimientosScreen({ navigation }: Props) {
     () => saldoTotalRestante(cartera, filtroCartera),
     [cartera, filtroCartera],
   );
-  const estadoCotizacion = textoEstadoCotizacion(cotizacion, ultimoError != null);
+  const estadoCotizacion = textoEstadoCotizacion(cotizacion, ultimoError != null, prefs.tipo);
   const mostrarSaldo = operacion !== "alquiler";
+  const abrirSelectorDolar = () => setSelectorDolarAbierto(true);
 
   const secciones = useMemo(() => {
     const grupos: Grupo[] = [];
@@ -550,6 +562,7 @@ export function VencimientosScreen({ navigation }: Props) {
                 cotizacion={cotizacion}
                 estadoCotizacion={estadoCotizacion}
                 mostrarEstado
+                onCambiarTipoDolar={abrirSelectorDolar}
               />
               {mostrarSaldo ? (
                 <TarjetaMontos
@@ -560,6 +573,7 @@ export function VencimientosScreen({ navigation }: Props) {
                   cotizacion={cotizacion}
                   estadoCotizacion={estadoCotizacion}
                   mostrarEstado={resumenMes.length === 0}
+                  onCambiarTipoDolar={abrirSelectorDolar}
                   aclaracion="Compra y venta en cuotas. No incluye alquileres."
                   aviso={
                     saldoTotal.planIncompleto
@@ -668,6 +682,12 @@ export function VencimientosScreen({ navigation }: Props) {
             />
           );
         }}
+      />
+      <SelectorTipoDolarSheet
+        visible={selectorDolarAbierto}
+        prefs={prefs}
+        onClose={() => setSelectorDolarAbierto(false)}
+        onElegir={(tipoDolar) => void setTipo(tipoDolar)}
       />
     </PantallaBase>
   );
@@ -1023,6 +1043,10 @@ const estilos = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     marginTop: 2,
+  },
+  resumenTocable: {
+    textDecorationLine: "underline",
+    textDecorationColor: "rgba(242,179,93,0.55)",
   },
   resumenAviso: {
     color: AMBAR,

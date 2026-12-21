@@ -39,7 +39,8 @@ const INTERVALO_REINTENTO_MS = 30_000;
 const MAX_REINTENTOS_SIN_COTIZACION = 5;
 
 function cotizacionVencida(prefs: PreferenciasCotizacion, ahora = Date.now()): boolean {
-  const iso = prefs.cache?.guardadoEn ?? prefs.cache?.fechaActualizacion;
+  const entrada = prefs.cachePorTipo?.[prefs.tipo];
+  const iso = entrada?.guardadoEn ?? entrada?.fechaActualizacion;
   if (!iso) return true;
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return true;
@@ -89,23 +90,26 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
         tipo: intactas.tipo,
         manualActiva: intactas.manualActiva,
         manualValor: intactas.manualValor,
-        tieneCache: !!intactas.cache,
+        cacheDelTipo: intactas.cachePorTipo?.[intactas.tipo]?.venta,
       });
       return;
     }
-    if (!resultado.prefs.cache) {
-      warnCotizacion("Fetch OK sin caché en prefs; se ignora el merge");
+    const tipoCache = resultado.cotizacion.tipo;
+    const entrada = resultado.prefs.cachePorTipo?.[tipoCache];
+    if (!entrada) {
+      warnCotizacion("Fetch OK sin caché del tipo", tipoCache);
       return;
     }
+    // Solo incorpora el tipo traído; no cambia el tipo elegido ni el manual.
     const merged = prefsTrasActualizacion(prefsRef.current, {
       ok: true,
-      cache: resultado.prefs.cache,
+      cache: { tipo: tipoCache, ...entrada },
     });
     logCotizacion("Merge post-fetch OK", {
+      tipoElegido: merged.tipo,
+      tipoCache,
       manualActiva: merged.manualActiva,
-      manualValor: merged.manualValor,
-      cacheVenta: merged.cache?.venta,
-      snapshotFetchTeníaManual: resultado.prefs.manualActiva,
+      cacheVenta: merged.cachePorTipo[tipoCache]?.venta,
     });
     prefsRef.current = merged;
     setPrefs(merged);
@@ -269,12 +273,19 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
 
   const setTipo = useCallback(
     async (tipo: TipoDolar) => {
-      logCotizacion("setTipo", tipo);
+      logCotizacion("setTipo", tipo, {
+        cachePrevioDelTipo: prefsRef.current.cachePorTipo?.[tipo]?.venta,
+        manualActiva: prefsRef.current.manualActiva,
+      });
+      // Guarda el tipo ya (usa caché de ese tipo al instante) y pide API en segundo plano.
       const base = { ...prefsRef.current, tipo };
       await persistir(base);
+      ultimoErrorRef.current = null;
+      setUltimoError(null);
       if (!base.manualActiva) {
-        const resultado = await actualizarCotizacionDesdeApi(base, tipo);
-        aplicarResultado(resultado);
+        void actualizarCotizacionDesdeApi(base, tipo).then((resultado) => {
+          aplicarResultado(resultado);
+        });
       }
     },
     [aplicarResultado, persistir],
@@ -337,7 +348,7 @@ export function CotizacionProvider({ children }: { children: ReactNode }) {
       tipo: prefs.tipo,
       manualActiva: prefs.manualActiva,
       manualValor: prefs.manualValor,
-      cache: prefs.cache ?? null,
+      cacheDelTipo: prefs.cachePorTipo?.[prefs.tipo] ?? null,
       ultimoError,
     });
   }, [cotizacion, listo, prefs, ultimoError]);

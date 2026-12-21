@@ -14,8 +14,8 @@ import {
   textoEstadoCotizacion,
   textoFechaCotizacion,
   textoUsoActual,
-  type TipoDolar,
 } from "../domain/cotizacion";
+import { SelectorTipoDolarSheet } from "../components/SelectorTipoDolarSheet";
 import { enmascararMonto, parseMonto, montoAInput, redondearMoneda } from "../domain/format";
 import { PantallaBase } from "../components/PantallaBase";
 import { composicion, tipo } from "../theme/tema";
@@ -43,6 +43,7 @@ export function AjustesScreen() {
   );
   const [errorManual, setErrorManual] = useState<string | null>(null);
   const [resultadoActualizacion, setResultadoActualizacion] = useState<string | null>(null);
+  const [selectorDolarAbierto, setSelectorDolarAbierto] = useState(false);
 
   useEffect(() => {
     if (cotizacionCtx.prefs.manualValor == null) return;
@@ -229,6 +230,9 @@ export function AjustesScreen() {
           <Text style={[tipo.texto, estilos.ayuda]}>
             Por defecto: Dólar oficial (BNA). Se usa el precio venta para convertir.
           </Text>
+          {cotizacionCtx.prefs.manualActiva ? (
+            <Text style={[tipo.texto, estilos.ok]}>Cotización manual activa</Text>
+          ) : null}
           <View style={estilos.chips}>
             {TIPOS_DOLAR_VISIBLE.map((tipoDolar) => {
               const activo = cotizacionCtx.prefs.tipo === tipoDolar;
@@ -247,10 +251,17 @@ export function AjustesScreen() {
               );
             })}
           </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setSelectorDolarAbierto(true)}
+            style={({ pressed }) => [estilos.botonSecundario, pressed && estilos.apagado]}
+          >
+            <Text style={[tipo.boton, estilos.botonSecundarioTexto]}>Elegir tipo de dólar…</Text>
+          </Pressable>
           <Text style={[tipo.texto, estilos.ayudaFuerte]}>{textoUsoActual(cotizacionCtx.cotizacion)}</Text>
           {cotizacionCtx.ultimoError ? (
             <Text style={[tipo.texto, estilos.errorRed]}>
-              {textoEstadoCotizacion(cotizacionCtx.cotizacion, true)}
+              {textoEstadoCotizacion(cotizacionCtx.cotizacion, true, cotizacionCtx.prefs.tipo)}
             </Text>
           ) : null}
           <Pressable
@@ -364,6 +375,12 @@ export function AjustesScreen() {
           <Text style={[tipo.texto, estilos.ayuda]}>Los datos de propiedades, impuestos y pagos quedan solo en este teléfono.</Text>
         </View>
       </View>
+      <SelectorTipoDolarSheet
+        visible={selectorDolarAbierto}
+        prefs={cotizacionCtx.prefs}
+        onClose={() => setSelectorDolarAbierto(false)}
+        onElegir={(tipoDolar) => void cotizacionCtx.setTipo(tipoDolar)}
+      />
     </PantallaBase>
   );
 }
