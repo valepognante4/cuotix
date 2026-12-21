@@ -49,14 +49,15 @@ const original = migrarDatos({
   impuestos: [{ id: "i", propiedadId: "casa", concepto: "Rentas", monto: 100, fechaVencimiento: hoy, pagado: false }],
 });
 const copia = JSON.stringify(original);
-assert.equal(resumenDelMes(original, hoy)[0].aPagar, 800);
+assert.equal(resumenDelMes(original, hoy)[0].aPagar, 900);
+assert.equal(original.impuestos[0].moneda, "ARS");
 const corregido = aplicarFicha(original, { ...entrada, id: propiedad.id }, hoy, nuevoId);
 assert.equal(JSON.stringify(original), copia);
 assert.equal(corregido.propiedades[0].foto, propiedad.foto);
 assert.deepEqual(corregido.impuestos, original.impuestos);
 assert.deepEqual(corregido.pagos[0], { ...pago, cuotaId: corregido.cuotas[0].id });
 assert.equal(resumenDelMes(corregido, hoy)[0].alquileres, 800.50);
-assert.equal(resumenDelMes(corregido, hoy)[0].aPagar, 0);
+assert.equal(resumenDelMes(corregido, hoy)[0].aPagar, 100);
 const editado = aplicarFicha(corregido, {
   ...entrada, id: propiedad.id, alquiler: { ...condiciones, diaVencimiento: 15 },
 }, hoy, nuevoId);
@@ -68,7 +69,9 @@ const cobrado: BaseDatos = {
   ...editado, pagos: [...editado.pagos, { ...editado.pagos[0], id: "p2", monto: 800.50 }],
 };
 assert.equal(evaluarCartera(cobrado, hoy).porId.casa.cuotas[0].pagada, true);
-assert.deepEqual(resumenDelMes(cobrado, hoy), []);
+assert.deepEqual(resumenDelMes(cobrado, hoy), [
+  { moneda: "ARS", aPagar: 100, ventas: 0, alquileres: 0, aCobrar: 0 },
+]);
 assert.doesNotThrow(() => verificarCobro(editado, cobrado.pagos[1]));
 assert.throws(() => verificarCobro(editado, { ...cobrado.pagos[1], monto: 800.51 }), ErrorCobro);
 assert.throws(() => verificarCobro(cobrado, cobrado.pagos[1]), ErrorCobro);
@@ -83,7 +86,7 @@ const mixto = aplicarFicha(venta, {
   propiedad: { ...propiedad, moneda: "USD" }, persona: { nombre: "Vendedor" },
 }, hoy, nuevoId);
 assert.deepEqual(resumenDelMes(migrarDatos(JSON.parse(JSON.stringify(mixto))), hoy), [
-  { moneda: "ARS", aPagar: 0, ventas: 500, alquileres: 800.50, aCobrar: 1300.50 },
+  { moneda: "ARS", aPagar: 100, ventas: 500, alquileres: 800.50, aCobrar: 1300.50 },
   { moneda: "USD", aPagar: 1000, ventas: 0, alquileres: 0, aCobrar: 0 },
 ]);
 
@@ -95,7 +98,7 @@ assert.deepEqual(simultaneos.pagos, original.pagos);
 assert.equal(simultaneos.propiedades[0].tipoOperacion, "compra");
 assert.equal(simultaneos.propiedades[0].moneda, "USD");
 assert.deepEqual(resumenDelMes(simultaneos, hoy), [
-  { moneda: "ARS", aPagar: 0, ventas: 0, alquileres: 1000.50, aCobrar: 1000.50 },
+  { moneda: "ARS", aPagar: 100, ventas: 0, alquileres: 1000.50, aCobrar: 1000.50 },
   { moneda: "USD", aPagar: 800, ventas: 0, alquileres: 0, aCobrar: 0 },
 ]);
 const reeditado = aplicarFicha(simultaneos, paralelo, hoy, nuevoId);
@@ -108,7 +111,7 @@ const compraEditada = aplicarFicha(conCobro, {
   id: propiedad.id, propiedad: conCobro.propiedades[0], persona: { nombre: "Vendedor" },
 }, hoy, nuevoId);
 assert.deepEqual(resumenDelMes(compraEditada, hoy), [
-  { moneda: "ARS", aPagar: 0, ventas: 0, alquileres: 400.50, aCobrar: 400.50 },
+  { moneda: "ARS", aPagar: 100, ventas: 0, alquileres: 400.50, aCobrar: 400.50 },
   { moneda: "USD", aPagar: 800, ventas: 0, alquileres: 0, aCobrar: 0 },
 ]);
 assert.throws(() => aplicarFicha(compraEditada, {

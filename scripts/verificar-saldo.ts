@@ -86,4 +86,38 @@ const incompleto = aplicarFicha(BASE_VACIA, {
 }, hoy, nuevoId);
 assert.equal(saldoTotalRestante(evaluarCartera(incompleto, hoy)).planIncompleto, true);
 
+// Impuestos entran al resumen del mes (a pagar) pero no al saldo total restante.
+const conImpuesto = {
+  ...datos,
+  impuestos: [
+    {
+      id: "imp-ars",
+      propiedadId: idCompra,
+      concepto: "Municipal",
+      monto: 250,
+      moneda: "ARS" as const,
+      fechaVencimiento: "2026-01-20",
+      pagado: false,
+    },
+    {
+      id: "imp-usd",
+      propiedadId: idCompra,
+      concepto: "Consular",
+      monto: 40,
+      moneda: "USD" as const,
+      fechaVencimiento: "2026-01-15",
+      pagado: false,
+    },
+  ],
+};
+const carteraImp = evaluarCartera(conImpuesto, hoy);
+assert.deepEqual(resumenDelMes(conImpuesto, hoy, carteraImp), [
+  { moneda: "ARS", aPagar: 1250, ventas: 0, alquileres: 250, aCobrar: 250 },
+  { moneda: "USD", aPagar: 40, ventas: 400, alquileres: 0, aCobrar: 400 },
+]);
+assert.deepEqual(saldoTotalRestante(carteraImp).porMoneda, [
+  { moneda: "ARS", aPagar: 3000, aCobrar: 0 },
+  { moneda: "USD", aPagar: 0, aCobrar: 800 },
+]);
+
 console.log("Saldo total restante y resumen del mes: OK");

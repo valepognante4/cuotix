@@ -143,6 +143,8 @@ export interface Impuesto {
   propiedadId: string;
   concepto: string;
   monto: number;
+  /** Moneda del impuesto. Los históricos sin campo se migran desde la propiedad. */
+  moneda: Moneda;
   fechaVencimiento: string;
   pagado: boolean;
 }

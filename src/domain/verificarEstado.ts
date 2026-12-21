@@ -109,6 +109,7 @@ const impuestoVencido = cartera(
         propiedadId: "p1",
         concepto: "Municipal",
         monto: 25_000,
+        moneda: "ARS",
         fechaVencimiento: "2026-03-03",
         pagado: false,
       },
@@ -128,6 +129,7 @@ const impuestoPago = cartera(
         propiedadId: "p1",
         concepto: "Municipal",
         monto: 25_000,
+        moneda: "ARS",
         fechaVencimiento: "2026-03-03",
         pagado: true,
       },
@@ -147,6 +149,7 @@ const ventana = cartera(
         propiedadId: "p1",
         concepto: "Expensas",
         monto: 10_000,
+        moneda: "ARS",
         fechaVencimiento: "2026-03-17",
         pagado: false,
       },
@@ -166,6 +169,7 @@ const fueraDeVentana = cartera(
         propiedadId: "p1",
         concepto: "Expensas",
         monto: 10_000,
+        moneda: "ARS",
         fechaVencimiento: "2026-03-18",
         pagado: false,
       },
@@ -198,6 +202,7 @@ const prioridad = cartera(
         propiedadId: "p2",
         concepto: "Inmobiliario / Rentas",
         monto: 400,
+        moneda: "USD",
         fechaVencimiento: "2026-03-12",
         pagado: false,
       },
@@ -223,6 +228,7 @@ const venceHoy = cartera(
         propiedadId: "p1",
         concepto: "Municipal",
         monto: 1_000,
+        moneda: "ARS",
         fechaVencimiento: hoy,
         pagado: false,
       },
@@ -388,6 +394,7 @@ const datosMes = migrarDatos({
       propiedadId: "p1",
       concepto: "Municipal",
       monto: 25_000,
+      moneda: "ARS",
       fechaVencimiento: "2026-03-12",
       pagado: false,
     },
@@ -396,7 +403,7 @@ const datosMes = migrarDatos({
 } satisfies BaseDatosV1);
 const movimientos = resumenDelMes(datosMes, "2026-03-10");
 assert(movimientos.length === 2, "el mes separa pesos y dólares");
-assert(movimientos[0]?.moneda === "ARS" && movimientos[0]?.aPagar === 100_000, "la compra del mes suma en a pagar");
+assert(movimientos[0]?.moneda === "ARS" && movimientos[0]?.aPagar === 125_000, "compra + impuesto del mes suman en a pagar");
 assert(movimientos[0]?.aCobrar === 0, "una compra no entra en a cobrar");
 assert(movimientos[1]?.moneda === "USD" && movimientos[1]?.aCobrar === 500, "la venta del mes suma en a cobrar");
 assert(movimientos[1]?.aPagar === 0, "una venta no entra en a pagar");
@@ -419,7 +426,7 @@ const mesParcial = resumenDelMes(
   },
   "2026-03-10",
 );
-assert(mesParcial[0]?.aPagar === 60_000, "el mes cuenta el pendiente, no la cuota entera");
+assert(mesParcial[0]?.aPagar === 85_000, "el mes cuenta el pendiente de cuota más el impuesto");
 
 const mesPago = resumenDelMes(
   {
@@ -439,7 +446,8 @@ const mesPago = resumenDelMes(
   },
   "2026-03-10",
 );
-assert(mesPago.length === 1 && mesPago[0]?.moneda === "USD", "una cuota paga no entra en el mes");
+assert(mesPago[0]?.moneda === "ARS" && mesPago[0]?.aPagar === 25_000, "sin cuota pendiente queda el impuesto del mes");
+assert(mesPago[1]?.moneda === "USD" && mesPago[1]?.aCobrar === 500, "la venta del mes sigue en a cobrar");
 
 const cercanos = proximosVencimientos(datosMes, "2026-03-10", 5);
 assert(cercanos[0]?.numero === 1 && cercanos[0]?.sentido === "egreso", "la cuota más cercana de una compra es egreso");

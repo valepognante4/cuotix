@@ -42,6 +42,7 @@ export function CampoFicha({
   ayuda,
   teclado = "default",
   multilinea = false,
+  selectTextOnFocus = false,
 }: {
   etiqueta: string;
   icono: Icono;
@@ -52,6 +53,7 @@ export function CampoFicha({
   ayuda?: string;
   teclado?: KeyboardTypeOptions;
   multilinea?: boolean;
+  selectTextOnFocus?: boolean;
 }) {
   const [activo, setActivo] = useState(false);
   return (
@@ -67,6 +69,7 @@ export function CampoFicha({
           keyboardType={teclado}
           multiline={multilinea}
           autoCorrect={false}
+          selectTextOnFocus={selectTextOnFocus}
           cursorColor={AMBAR}
           selectionColor={AMBAR}
           onFocus={() => setActivo(true)}

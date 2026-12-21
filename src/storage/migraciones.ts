@@ -1,4 +1,4 @@
-import { BASE_VACIA, type BaseDatos } from "../types/models";
+import { BASE_VACIA, MONEDAS, type BaseDatos, type Impuesto, type Moneda, type Propiedad } from "../types/models";
 
 const CLAVE_ANTERIOR = "cuotix.datos.v1";
 const CLAVE_ACTUAL = "cuotix.datos.v2";
@@ -7,6 +7,25 @@ interface Almacen {
   getItem(clave: string): Promise<string | null>;
   setItem(clave: string, valor: string): Promise<void>;
   removeItem(clave: string): Promise<void>;
+}
+
+function esMoneda(valor: unknown): valor is Moneda {
+  return typeof valor === "string" && (MONEDAS as readonly string[]).includes(valor);
+}
+
+/** Completa `moneda` en impuestos viejos sin romper montos ni IDs. */
+export function normalizarImpuestos(
+  impuestos: unknown[],
+  propiedades: Propiedad[],
+): Impuesto[] {
+  const monedaPorPropiedad = new Map(propiedades.map((p) => [p.id, p.moneda]));
+  return impuestos.map((item) => {
+    const raw = item as Record<string, unknown>;
+    const propiedadId = typeof raw.propiedadId === "string" ? raw.propiedadId : "";
+    const monedaGuardada = esMoneda(raw.moneda) ? raw.moneda : undefined;
+    const moneda = monedaGuardada ?? monedaPorPropiedad.get(propiedadId) ?? "ARS";
+    return { ...(item as Impuesto), moneda };
+  });
 }
 
 /**
@@ -34,6 +53,7 @@ export function migrarDatos(valor: unknown): BaseDatos {
       throw new Error(`No se pudo leer la lista de ${campo}.`);
     }
   }
+  resultado.impuestos = normalizarImpuestos(resultado.impuestos, resultado.propiedades);
   return resultado;
 }
 
@@ -51,7 +71,11 @@ export function crearRepositorio(almacen: Almacen) {
 
   async function guardarDatos(datos: BaseDatos): Promise<void> {
     // Solo una modificación explícita guarda v2. La lectura nunca escribe sobre v1.
-    await almacen.setItem(CLAVE_ACTUAL, JSON.stringify(datos));
+    const normalizados: BaseDatos = {
+      ...datos,
+      impuestos: normalizarImpuestos(datos.impuestos, datos.propiedades),
+    };
+    await almacen.setItem(CLAVE_ACTUAL, JSON.stringify(normalizados));
   }
 
   async function borrarDatos(): Promise<void> {

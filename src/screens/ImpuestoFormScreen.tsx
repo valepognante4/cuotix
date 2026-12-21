@@ -20,12 +20,12 @@ import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { enmascararMonto, fechaCortaAISO, fechaISOaCorta, montoAInput, parseMonto, textoPlazo } from "../domain/format";
+import { enmascararMonto, fechaCortaAISO, fechaISOaCorta, montoACampo, parseMonto, textoPlazo } from "../domain/format";
 import { dateAISO, hoyISO, isoADate, sumarDias } from "../domain/fechas";
 import { useDatos } from "../context/DatosContext";
 import { uriDeFoto } from "../storage/fotos";
 import { tipo } from "../theme/tema";
-import { CONCEPTOS_IMPUESTO } from "../types/models";
+import { CONCEPTOS_IMPUESTO, MONEDAS, type Moneda } from "../types/models";
 import type { RootStackParamList } from "../navigation/types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ImpuestoForm">;
@@ -103,7 +103,8 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
   const propiedad = datos.propiedades.find((item) => item.id === propiedadId);
   const existente = impuestoId ? datos.impuestos.find((item) => item.id === impuestoId) : undefined;
   const [concepto, setConcepto] = useState(existente?.concepto ?? "Municipal");
-  const [monto, setMonto] = useState(existente ? montoAInput(existente.monto) : "");
+  const [moneda, setMoneda] = useState<Moneda>(existente?.moneda ?? "ARS");
+  const [monto, setMonto] = useState(existente ? montoACampo(existente.monto) : "");
   const [fecha, setFecha] = useState(existente ? fechaISOaCorta(existente.fechaVencimiento) : fechaISOaCorta(hoyISO()));
   const [errores, setErrores] = useState<{ concepto?: string; monto?: string; fecha?: string }>({});
   const [guardando, setGuardando] = useState(false);
@@ -112,12 +113,13 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
   const chip = chipDe(concepto);
   const iso = fechaCortaAISO(fecha);
   const foto = uriDeFoto(propiedad?.foto);
+  const simboloMoneda = moneda === "USD" ? "US$" : "$";
 
   async function guardar() {
     const siguientes: { concepto?: string; monto?: string; fecha?: string } = {};
     if (!concepto.trim()) siguientes.concepto = "Ingresá el concepto.";
     const montoNumero = parseMonto(monto);
-    if (montoNumero == null || montoNumero <= 0) siguientes.monto = "Ingresá el monto.";
+    if (montoNumero == null || montoNumero <= 0) siguientes.monto = "Ingresá un monto mayor a 0.";
     const fechaISO = fechaCortaAISO(fecha);
     if (!fechaISO) siguientes.fecha = "Usá el formato DD/MM/AAAA.";
     if (Object.keys(siguientes).length > 0 || montoNumero == null || !fechaISO) {
@@ -130,6 +132,7 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
         propiedadId,
         concepto: concepto.trim(),
         monto: montoNumero,
+        moneda,
         fechaVencimiento: fechaISO,
       };
       if (existente) await actualizarImpuesto({ ...entrada, id: existente.id });
@@ -259,9 +262,26 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
 
             <Seccion indice={1} preparado={definido} reducir={reducir}>
               <View style={estilos.tarjeta}>
+                <Text style={[tipo.semi, estilos.etiqueta]}>Moneda</Text>
+                <View style={estilos.pildoras}>
+                  {MONEDAS.map((valor) => {
+                    const activo = moneda === valor;
+                    return (
+                      <Pressable
+                        key={valor}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: activo }}
+                        onPress={() => setMoneda(valor)}
+                        style={[estilos.pildora, activo && estilos.pildoraActiva]}
+                      >
+                        <Text style={[tipo.semi, estilos.pildoraTexto, activo && estilos.pildoraTextoActivo]}>{valor}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
                 <Text style={[tipo.semi, estilos.etiqueta]}>Monto</Text>
                 <View style={estilos.montoFila}>
-                  <Text style={[tipo.semi, estilos.moneda]}>{propiedad.moneda}</Text>
+                  <Text style={[tipo.semi, estilos.moneda]}>{simboloMoneda}</Text>
                   <TextInput
                     value={monto}
                     onChangeText={(valor) => {
@@ -271,6 +291,7 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
                     placeholder="0"
                     placeholderTextColor="rgba(255,255,255,0.35)"
                     keyboardType="decimal-pad"
+                    selectTextOnFocus
                     cursorColor={AMBAR}
                     selectionColor={AMBAR}
                     style={[tipo.numero, estilos.montoInput]}

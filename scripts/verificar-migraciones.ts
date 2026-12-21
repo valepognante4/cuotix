@@ -21,7 +21,8 @@ const propiedad: Propiedad = {
   foto: "fotos/ejemplo.jpg",
   notas: "Conservar",
 };
-const anterior: BaseDatosV1 = {
+/** Simula v1 sin `moneda` en impuestos; la migración la completa. */
+const anterior = {
   propiedades: [propiedad],
   impuestos: [
     { id: "i", propiedadId: "casa", concepto: "Expensas", monto: 50, fechaVencimiento: "2026-01-10", pagado: false },
@@ -32,7 +33,7 @@ const anterior: BaseDatosV1 = {
       fechaPago: "2026-01-15", medioPago: "Transferencia", nota: "Anticipo",
     },
   ],
-};
+} as BaseDatosV1;
 
 async function verificar() {
   const v1 = "cuotix.datos.v1";
@@ -56,8 +57,10 @@ async function verificar() {
   const original = JSON.stringify({ ...anterior, datoExtra: "conservar" }, null, 2);
   memoria.set(v1, original);
   const datos = await repo.cargarDatos();
-  assert.deepEqual(datos, { ...BASE_VACIA, ...anterior, datoExtra: "conservar" });
+  const impuestosMigrados = anterior.impuestos.map((item) => ({ ...item, moneda: "USD" as const }));
+  assert.deepEqual(datos, { ...BASE_VACIA, ...anterior, impuestos: impuestosMigrados, datoExtra: "conservar" });
   assert.deepEqual(migrarDatos(datos), datos);
+  assert.equal(datos.impuestos[0].moneda, "USD");
   assert.deepEqual(escrituras, []);
   assert.equal(estadoComercialDe(propiedad), "alquilada");
   assert.equal(estadoComercialDe({ ...propiedad, estadoPropiedad: "en_financiacion" }), undefined);

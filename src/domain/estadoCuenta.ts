@@ -154,7 +154,7 @@ export function evaluarPropiedad(
       etiqueta: impuesto.concepto || "Impuesto",
       fechaVencimiento: impuesto.fechaVencimiento,
       monto: numeroFinito(impuesto.monto),
-      moneda: propiedad.moneda,
+      moneda: impuesto.moneda ?? propiedad.moneda,
       impuestoId: impuesto.id,
       diasHastaVencimiento: dias,
       clase: claseDe(dias),
@@ -285,7 +285,10 @@ function cuotasFiltradas(cartera: Cartera, filtro?: FiltroCartera) {
   });
 }
 
-/** Solo cuotas pendientes del mes. Impuestos y depósitos no entran. */
+/**
+ * Cuotas pendientes del mes + impuestos impagos del mes (van a "a pagar").
+ * Depósitos no entran. El saldo total restante excluye impuestos aparte.
+ */
 export function resumenDelMes(
   datos: BaseDatos,
   hoy: string,
@@ -293,13 +296,26 @@ export function resumenDelMes(
   filtro?: FiltroCartera,
 ): MovimientoMes[] {
   const mes = cuotasFiltradas(cartera, filtro).filter((item) => mismoMes(item.fechaVencimiento, hoy));
+  const impuestosMes = [...cartera.general.atrasados, ...cartera.general.porVencer, ...cartera.general.masAdelante]
+    .filter((item) => item.tipo === "impuesto")
+    .filter((item) => {
+      if (!mismoMes(item.fechaVencimiento, hoy)) return false;
+      if (filtro?.propiedadId && item.propiedadId !== filtro.propiedadId) return false;
+      if (filtro?.tipoOperacion && item.tipoOperacion !== filtro.tipoOperacion) return false;
+      return true;
+    });
+
   return MONEDAS.map((moneda) => {
     const totales = { compra: 0, venta: 0, alquiler: 0 };
     for (const item of mes) {
       if (item.moneda !== moneda) continue;
       totales[item.tipoOperacion] = redondearMoneda(totales[item.tipoOperacion] + item.monto);
     }
-    const { compra: aPagar, venta: ventas, alquiler: alquileres } = totales;
+    const impuestos = redondearMoneda(
+      impuestosMes.filter((item) => item.moneda === moneda).reduce((suma, item) => suma + item.monto, 0),
+    );
+    const { compra, venta: ventas, alquiler: alquileres } = totales;
+    const aPagar = redondearMoneda(compra + impuestos);
     return { moneda, aPagar, ventas, alquileres, aCobrar: redondearMoneda(ventas + alquileres) };
   }).filter((item) => item.aPagar > 0 || item.aCobrar > 0);
 }

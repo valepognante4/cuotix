@@ -92,11 +92,13 @@ export function PagoFormScreen({ navigation, route }: Props) {
   const titulo = cobro ? "Registrar cobro" : "Registrar pago";
   const numeroCuota = parseEnteroPositivo(numero, limite);
   const cuota = numeroCuota ? cuotas.find((item) => item.numero === numeroCuota) : undefined;
-  const impuesto = impagos.find((item) => item.id === impuestoId);
+  const impuesto = impagos.find((item) => item.id === impuestoId) ?? impagos[0];
   const pendienteActual =
     tipoPago === "cuota" ? (cuota && !cuota.pagada ? cuota.pendiente : undefined) : impuesto?.monto;
   const moneda =
-    tipoPago === "cuota" ? (cuota?.moneda ?? cuotas[0]?.moneda ?? propiedad?.moneda ?? "ARS") : (propiedad?.moneda ?? "ARS");
+    tipoPago === "cuota"
+      ? (cuota?.moneda ?? cuotas[0]?.moneda ?? propiedad?.moneda ?? "ARS")
+      : (impuesto?.moneda ?? propiedad?.moneda ?? "ARS");
   const foto = uriDeFoto(propiedad?.foto);
 
   function elegirCuota(valor: number) {
@@ -332,7 +334,7 @@ export function PagoFormScreen({ navigation, route }: Props) {
                     >
                       <Text style={[tipo.negrita, estilos.blanco]}>{item.concepto}</Text>
                       <Text style={[tipo.texto, estilos.ayudaClara]}>
-                        {formatoFecha(item.fechaVencimiento)} · {formatoMoneda(item.monto, propiedad.moneda)}
+                        {formatoFecha(item.fechaVencimiento)} · {formatoMoneda(item.monto, item.moneda)}
                       </Text>
                     </Pressable>
                   );

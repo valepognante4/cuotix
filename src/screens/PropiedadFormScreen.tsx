@@ -30,12 +30,16 @@ import {
   ETIQUETA_INMUEBLE,
   ETIQUETA_OPERACION,
   formatoMoneda,
+  enmascararEntero,
   enmascararMonto,
+  enteroACampo,
   fechaCortaAISO,
   fechaISOaCorta,
+  montoACampo,
   montoAInput,
   parseEnteroPositivo,
   parseMonto,
+  parseMontoOCero,
 } from "../domain/format";
 import { useDatos } from "../context/DatosContext";
 import {
@@ -114,7 +118,7 @@ function useMovimiento() {
 
 function obligatorios(form: Formulario): { listos: number; total: number } {
   const precio = parseMonto(form.precio);
-  const entrega = parseMonto(form.entrega);
+  const entrega = parseMontoOCero(form.entrega);
   const chequeos = [
     form.titulo.trim().length > 0,
     form.direccion.trim().length > 0,
@@ -146,10 +150,10 @@ function formularioInicial(propiedad?: Propiedad, contraparte = ""): Formulario 
       estadoPropiedad: "en_financiacion",
       moneda: "ARS",
       precio: "",
-      entrega: "0",
+      entrega: "",
       esFinanciado: true,
       cantidad: "",
-      cuotasYaPagadas: "0",
+      cuotasYaPagadas: "",
       montoCuota: "",
       fecha: fechaISOaCorta(hoyISO()),
       notas: "",
@@ -169,12 +173,12 @@ function formularioInicial(propiedad?: Propiedad, contraparte = ""): Formulario 
     contraparte,
     estadoPropiedad: propiedad.estadoPropiedad,
     moneda: propiedad.moneda,
-    precio: montoAInput(propiedad.precioTotal),
-    entrega: montoAInput(propiedad.entregaInicial),
+    precio: montoACampo(propiedad.precioTotal),
+    entrega: montoACampo(propiedad.entregaInicial),
     esFinanciado: propiedad.esFinanciado,
-    cantidad: propiedad.cantidadCuotas ? String(propiedad.cantidadCuotas) : "",
-    cuotasYaPagadas: propiedad.cuotasAdelantadas ? String(propiedad.cuotasAdelantadas) : "0",
-    montoCuota: propiedad.montoCuota != null ? montoAInput(propiedad.montoCuota) : "",
+    cantidad: enteroACampo(propiedad.cantidadCuotas),
+    cuotasYaPagadas: enteroACampo(propiedad.cuotasAdelantadas),
+    montoCuota: montoACampo(propiedad.montoCuota),
     fecha: fechaISOaCorta(propiedad.fechaInicio),
     notas: propiedad.notas ?? "",
     dormitorios: propiedad.dormitorios != null ? String(propiedad.dormitorios) : "",
@@ -286,8 +290,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
     }
     const precio = parseMonto(form.precio);
     if (precio == null || precio <= 0) siguientes.precio = "Ingresá el precio.";
-    const entrega = parseMonto(form.entrega);
-    if (entrega == null) siguientes.entrega = "Ingresá la entrega. Si no hay, poné 0.";
+    const entrega = parseMontoOCero(form.entrega);
+    if (entrega == null) siguientes.entrega = "Ingresá la entrega. Si no hay, dejalo vacío.";
     else if (precio != null && entrega > precio) siguientes.entrega = "La entrega no puede superar el precio.";
     const fecha = fechaCortaAISO(form.fecha);
     if (!fecha) siguientes.fecha = "Usá el formato DD/MM/AAAA.";
@@ -305,7 +309,7 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
       const textoPagadas = form.cuotasYaPagadas.trim();
       if (textoPagadas) {
         if (!/^\d+$/.test(textoPagadas)) {
-          siguientes.cuotasYaPagadas = "Ingresá un número entero, o dejalo en 0.";
+          siguientes.cuotasYaPagadas = "Ingresá un número entero, o dejalo vacío.";
         } else if (cant != null && Number(textoPagadas) >= cant) {
           siguientes.cuotasYaPagadas = "Tiene que ser menor que la cantidad de cuotas.";
         } else if (cant != null) {
@@ -622,7 +626,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               onChange={(valor) => setCampo("precio", enmascararMonto(valor))}
               error={errores.precio}
               teclado="decimal-pad"
-              placeholder="15.000.000"
+              placeholder="0"
+              selectTextOnFocus
               ayuda="Punto para los miles y coma para los centavos."
             />
             <CampoFicha
@@ -633,6 +638,7 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               error={errores.entrega}
               teclado="decimal-pad"
               placeholder="0"
+              selectTextOnFocus
             />
             <InterruptorFicha
               etiqueta="Financiado en cuotas"
@@ -646,19 +652,21 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
                   etiqueta="Cantidad de cuotas"
                   icono="list-outline"
                   valor={form.cantidad}
-                  onChange={(valor) => setCampo("cantidad", valor.replace(/\D/g, ""))}
+                  onChange={(valor) => setCampo("cantidad", enmascararEntero(valor))}
                   error={errores.cantidad}
                   teclado="number-pad"
-                  placeholder="12"
+                  placeholder="0"
+                  selectTextOnFocus
                 />
                 <CampoFicha
                   etiqueta="Cuotas ya pagadas"
                   icono="checkmark-circle-outline"
                   valor={form.cuotasYaPagadas}
-                  onChange={(valor) => setCampo("cuotasYaPagadas", valor.replace(/\D/g, ""))}
+                  onChange={(valor) => setCampo("cuotasYaPagadas", enmascararEntero(valor))}
                   error={errores.cuotasYaPagadas}
                   teclado="number-pad"
                   placeholder="0"
+                  selectTextOnFocus
                   ayuda="Opcional. Si cargás 4 de 12, las primeras 4 quedan pagas y la fecha de abajo es el vencimiento de la cuota 5."
                 />
                 <CampoFicha
@@ -668,7 +676,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
                   onChange={(valor) => setCampo("montoCuota", enmascararMonto(valor))}
                   error={errores.montoCuota}
                   teclado="decimal-pad"
-                  placeholder="250.000"
+                  placeholder="0"
+                  selectTextOnFocus
                 />
               </>
             ) : null}

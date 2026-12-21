@@ -65,6 +65,29 @@ export function montoAInput(valor: number): string {
   return redondo < 0 ? `-${texto}` : texto;
 }
 
+/** Campo vacío si es 0/ausente (placeholder "0"); evita el bug de escribir al lado del 0. */
+export function montoACampo(valor: number | null | undefined): string {
+  if (valor == null || !(valor > 0)) return "";
+  return montoAInput(valor);
+}
+
+/** Entero vacío si es 0/ausente. */
+export function enteroACampo(valor: number | null | undefined): string {
+  if (valor == null || !(valor > 0)) return "";
+  return String(Math.trunc(valor));
+}
+
+/** Solo dígitos, sin ceros a la izquierda. Vacío permitido. */
+export function enmascararEntero(entrada: string): string {
+  return entrada.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+}
+
+/** Vacío → 0; texto inválido → null. */
+export function parseMontoOCero(valor: string): number | null {
+  if (!valor.trim()) return 0;
+  return parseMonto(valor);
+}
+
 /** Reformatea mientras se escribe: los puntos de miles se reponen y la coma marca centavos. */
 export function enmascararMonto(entrada: string): string {
   let texto = entrada.replace(/\s/g, "").replace(/[^\d.,]/g, "");

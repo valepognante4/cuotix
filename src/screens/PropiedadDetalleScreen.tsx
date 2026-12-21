@@ -124,6 +124,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const inquilino = datos.personas.find((p) => p.id === alquiler?.personaId);
   const persona = datos.personas.find((p) => p.id === propiedad.contraparteId);
   const porCuota = new Map(resumen.cuotas.map((cuota) => [cuota.cuotaId, cuota]));
+  const porImpuesto = new Map(impuestos.map((item) => [item.id, item]));
   const impagas = resumen.cuotas.filter((cuota) => !cuota.pagada)
     .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
   const cuotasVisibles = verCuotas ? resumen.cuotas : impagas.slice(0, 6);
@@ -287,7 +288,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
                     {formatoFecha(impuesto.fechaVencimiento)}
                   </Text>
                 </View>
-                <Text style={[tipo.numero, estilos.itemMonto]}>{formatoMoneda(impuesto.monto, propiedad.moneda)}</Text>
+                <Text style={[tipo.numero, estilos.itemMonto]}>{formatoMoneda(impuesto.monto, impuesto.moneda)}</Text>
               </Pressable>
             ))
           )}
@@ -313,7 +314,14 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
                 </View>
                 <View style={estilos.lado}>
                   <Text style={[tipo.numero, estilos.itemMonto]}>
-                    {formatoMoneda(pago.monto, pago.cuotaId ? porCuota.get(pago.cuotaId)?.moneda ?? propiedad.moneda : propiedad.moneda)}
+                    {formatoMoneda(
+                      pago.monto,
+                      pago.cuotaId
+                        ? porCuota.get(pago.cuotaId)?.moneda ?? propiedad.moneda
+                        : pago.impuestoId
+                          ? porImpuesto.get(pago.impuestoId)?.moneda ?? propiedad.moneda
+                          : propiedad.moneda,
+                    )}
                   </Text>
                   <Pressable
                     onPress={() =>
