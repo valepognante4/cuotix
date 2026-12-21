@@ -20,16 +20,20 @@ import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { esRecurrente, type AlcanceMonto } from "../domain/impuestosRecurrentes";
 import { enmascararMonto, fechaCortaAISO, fechaISOaCorta, montoACampo, parseMonto, textoPlazo } from "../domain/format";
-import { dateAISO, hoyISO, isoADate, sumarDias } from "../domain/fechas";
+import { dateAISO, diaDeFechaISO, hoyISO, isoADate, sumarDias } from "../domain/fechas";
 import { useDatos } from "../context/DatosContext";
 import { uriDeFoto } from "../storage/fotos";
 import { tipo } from "../theme/tema";
-import { CONCEPTOS_IMPUESTO, MONEDAS, type Moneda } from "../types/models";
+import { CONCEPTOS_IMPUESTO, MONEDAS, type FrecuenciaImpuesto, type Moneda } from "../types/models";
 import type { RootStackParamList } from "../navigation/types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ImpuestoForm">;
 type ConceptoChip = (typeof CONCEPTOS_IMPUESTO)[number];
+
+/** Solo mensual (default) o gasto único: sin bimestral/anual para no mezclar con el ajuste de alquiler. */
+const FRECUENCIAS_UI: FrecuenciaImpuesto[] = ["mensual", "unica"];
 
 const AMBAR = "#F2B35D";
 const TINTA = "#2B211C";
@@ -105,6 +109,9 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
   const [concepto, setConcepto] = useState(existente?.concepto ?? "Municipal");
   const [moneda, setMoneda] = useState<Moneda>(existente?.moneda ?? "ARS");
   const [monto, setMonto] = useState(existente ? montoACampo(existente.monto) : "");
+  const [frecuencia, setFrecuencia] = useState<FrecuenciaImpuesto>(
+    existente?.frecuencia === "unica" ? "unica" : "mensual",
+  );
   const [fecha, setFecha] = useState(existente ? fechaISOaCorta(existente.fechaVencimiento) : fechaISOaCorta(hoyISO()));
   const [errores, setErrores] = useState<{ concepto?: string; monto?: string; fecha?: string }>({});
   const [guardando, setGuardando] = useState(false);
@@ -114,8 +121,9 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
   const iso = fechaCortaAISO(fecha);
   const foto = uriDeFoto(propiedad?.foto);
   const simboloMoneda = moneda === "USD" ? "US$" : "$";
+  const recurrente = esRecurrente({ frecuencia });
 
-  async function guardar() {
+  async function persistir(alcanceMonto: AlcanceMonto = "solo") {
     const siguientes: { concepto?: string; monto?: string; fecha?: string } = {};
     if (!concepto.trim()) siguientes.concepto = "Ingresá el concepto.";
     const montoNumero = parseMonto(monto);
@@ -128,25 +136,75 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
     }
     setGuardando(true);
     try {
-      const entrada = {
+      const hoy = hoyISO();
+      const entradaBase = {
         propiedadId,
         concepto: concepto.trim(),
         monto: montoNumero,
         moneda,
         fechaVencimiento: fechaISO,
-        // Paso 2 agrega el selector; hasta entonces todo nuevo es "Solo esta vez".
-        frecuencia: existente?.frecuencia ?? ("unica" as const),
-        ...(existente?.serieId ? { serieId: existente.serieId } : {}),
-        ...(existente?.diaVencimiento != null ? { diaVencimiento: existente.diaVencimiento } : {}),
-        ...(existente?.estadoSerie ? { estadoSerie: existente.estadoSerie } : {}),
-        ...(existente?.montoActualizadoEn ? { montoActualizadoEn: existente.montoActualizadoEn } : {}),
+        frecuencia,
+        montoActualizadoEn: hoy,
       };
-      if (existente) await actualizarImpuesto({ ...entrada, id: existente.id });
-      else await agregarImpuesto(entrada);
+      if (existente) {
+        const serieId = recurrente
+          ? existente.serieId ?? existente.id
+          : undefined;
+        await actualizarImpuesto(
+          {
+            ...entradaBase,
+            id: existente.id,
+            ...(recurrente
+              ? {
+                  serieId,
+                  diaVencimiento: existente.diaVencimiento ?? diaDeFechaISO(fechaISO),
+                  estadoSerie: existente.estadoSerie ?? "activa",
+                }
+              : {}),
+          },
+          alcanceMonto,
+        );
+      } else {
+        await agregarImpuesto({
+          ...entradaBase,
+          ...(recurrente
+            ? {
+                diaVencimiento: diaDeFechaISO(fechaISO),
+                estadoSerie: "activa" as const,
+              }
+            : {}),
+        });
+      }
       navigation.goBack();
     } finally {
       setGuardando(false);
     }
+  }
+
+  function guardar() {
+    const montoNumero = parseMonto(monto);
+    const fechaISO = fechaCortaAISO(fecha);
+    if (!concepto.trim() || montoNumero == null || montoNumero <= 0 || !fechaISO) {
+      void persistir("solo");
+      return;
+    }
+    if (
+      existente &&
+      esRecurrente(existente) &&
+      (existente.monto !== montoNumero || existente.moneda !== moneda)
+    ) {
+      Alert.alert("Aplicar el monto", "¿A qué vencimientos querés aplicar este monto?", [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Solo a este", onPress: () => void persistir("solo") },
+        {
+          text: "Este y los próximos",
+          style: "default",
+          onPress: () => void persistir("proximos"),
+        },
+      ]);
+      return;
+    }
+    void persistir("solo");
   }
 
   function confirmarEliminar() {
@@ -268,6 +326,31 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
 
             <Seccion indice={1} preparado={definido} reducir={reducir}>
               <View style={estilos.tarjeta}>
+                <Text style={[tipo.semi, estilos.etiqueta]}>Frecuencia</Text>
+                <View style={estilos.pildoras}>
+                  {FRECUENCIAS_UI.map((valor) => {
+                    const activo = frecuencia === valor;
+                    return (
+                      <Pressable
+                        key={valor}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: activo }}
+                        onPress={() => setFrecuencia(valor)}
+                        style={[estilos.pildora, activo && estilos.pildoraActiva]}
+                      >
+                        <Text style={[tipo.semi, estilos.pildoraTexto, activo && estilos.pildoraTextoActivo]}>
+                          {valor === "mensual" ? "Mensual" : "Solo esta vez"}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={[tipo.texto, estilos.suave]}>
+                  {recurrente
+                    ? "Son los vencimientos mensuales de este impuesto. Se generan los próximos 12 meses; el día se repite y, si el mes es más corto, usa el último día."
+                    : "Gasto único: no se repite todos los meses."}
+                </Text>
+
                 <Text style={[tipo.semi, estilos.etiqueta]}>Moneda</Text>
                 <View style={estilos.pildoras}>
                   {MONEDAS.map((valor) => {
@@ -309,7 +392,9 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
 
             <Seccion indice={2} preparado={definido} reducir={reducir}>
               <View style={estilos.tarjeta}>
-                <Text style={[tipo.semi, estilos.etiqueta]}>Vencimiento</Text>
+                <Text style={[tipo.semi, estilos.etiqueta]}>
+                  {recurrente ? "Primer vencimiento / día del mes" : "Vencimiento"}
+                </Text>
                 <View style={estilos.fechaCaja}>
                   <Text style={[tipo.cartel, estilos.fechaPalabras]}>{fechaEnPalabras(iso)}</Text>
                   {iso ? <Text style={[tipo.texto, estilos.suave]}>{textoPlazo(iso, hoy)}</Text> : null}
@@ -357,7 +442,7 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
               <Pressable
                 accessibilityRole="button"
                 disabled={guardando}
-                onPress={() => void guardar()}
+                onPress={guardar}
                 style={({ pressed }) => [estilos.guardar, (pressed || guardando) && estilos.apagado]}
               >
                 <Text style={[tipo.boton, estilos.guardarTexto]}>

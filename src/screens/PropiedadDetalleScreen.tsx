@@ -30,7 +30,8 @@ import {
 import { claveMes, diasEntre } from "../domain/fechas";
 import type { CuotaOperacion } from "../domain/contratos";
 import { alquilerDe, estadoAlquilerDe } from "../domain/alquileres";
-import { ETIQUETA_FRECUENCIA_AJUSTE } from "../domain/ajusteAlquiler";
+import { ETIQUETA_FRECUENCIA_AJUSTE, ETIQUETA_TIPO_AJUSTE } from "../domain/ajusteAlquiler";
+import { ETIQUETA_FRECUENCIA, esRecurrente } from "../domain/impuestosRecurrentes";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
@@ -232,6 +233,23 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
               etiqueta="Ajuste"
               valor={ETIQUETA_FRECUENCIA_AJUSTE[alquiler.frecuenciaAjuste ?? 0]}
             />
+            {(alquiler.frecuenciaAjuste ?? 0) > 0 ? (
+              <Linea
+                etiqueta="Tipo de ajuste"
+                valor={
+                  alquiler.tipoAjuste === "porcentaje"
+                    ? `${ETIQUETA_TIPO_AJUSTE.porcentaje}${
+                        alquiler.porcentajeAjuste != null ? ` (${alquiler.porcentajeAjuste}%)` : ""
+                      }`
+                    : alquiler.tipoAjuste === "manual"
+                      ? ETIQUETA_TIPO_AJUSTE.manual
+                      : ETIQUETA_TIPO_AJUSTE.icl
+                }
+              />
+            ) : null}
+            {(alquiler.frecuenciaAjuste ?? 0) > 0 && alquiler.fechaProximoAjuste ? (
+              <Linea etiqueta="Próximo ajuste" valor={formatoFecha(alquiler.fechaProximoAjuste)} />
+            ) : null}
             <Linea
               etiqueta="Estado del contrato"
               valor={
@@ -416,7 +434,14 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
                 style={estilos.item}
               >
                 <View style={estilos.flex}>
-                  <Text style={[tipo.negrita, estilos.itemTitulo]}>{impuesto.concepto}</Text>
+                  <View style={estilos.impuestoTituloFila}>
+                    <Text style={[tipo.negrita, estilos.itemTitulo]}>{impuesto.concepto}</Text>
+                    {esRecurrente(impuesto) ? (
+                      <Text style={[tipo.semi, estilos.pildoraFrecuencia]}>
+                        {ETIQUETA_FRECUENCIA[impuesto.frecuencia]}
+                      </Text>
+                    ) : null}
+                  </View>
                   <Text style={[tipo.texto, estilos.suave]}>
                     {impuesto.pagado ? "Pago" : textoPlazo(impuesto.fechaVencimiento, cartera.hoy)} ·{" "}
                     {formatoFecha(impuesto.fechaVencimiento)}
@@ -759,6 +784,17 @@ const estilos = StyleSheet.create({
   itemProximo: { backgroundColor: "rgba(255,255,255,0.04)" },
   textoProximo: { color: "rgba(255,255,255,0.45)" },
   itemTitulo: { color: "#FFFFFF", fontSize: 15, lineHeight: 20 },
+  impuestoTituloFila: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  pildoraFrecuencia: {
+    color: TINTA,
+    backgroundColor: AMBAR,
+    overflow: "hidden",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    fontSize: 11,
+    lineHeight: 14,
+  },
   itemMonto: { color: "#FFFFFF", fontSize: 14, lineHeight: 18, textAlign: "right" },
   lado: { alignItems: "flex-end", gap: 4 },
   link: { color: AMBAR, fontSize: 14, lineHeight: 18 },

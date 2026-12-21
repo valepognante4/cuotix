@@ -14,7 +14,13 @@ import {
   verificarCobro,
   type BajaPropiedad,
 } from "../domain/contratos";
-import { hoyISO } from "../domain/fechas";
+import { diaDeFechaISO, hoyISO } from "../domain/fechas";
+import {
+  aplicarMontoImpuesto,
+  asegurarOcurrenciasImpuestos,
+  esRecurrente,
+  type AlcanceMonto,
+} from "../domain/impuestosRecurrentes";
 import { borrarFoto, borrarCarpetaFotos } from "../storage/fotos";
 import { borrarDatos, cargarDatos, guardarDatos } from "../storage/repositorio";
 import { BASE_VACIA, type BaseDatos, type Impuesto, type Pago } from "../types/models";
@@ -28,7 +34,7 @@ type DatosContextValue = {
   deshacerBaja: () => Promise<boolean>;
   confirmarBajaPendiente: () => void;
   agregarImpuesto: (entrada: Omit<Impuesto, "id" | "pagado">) => Promise<string>;
-  actualizarImpuesto: (entrada: Omit<Impuesto, "pagado">) => Promise<void>;
+  actualizarImpuesto: (entrada: Omit<Impuesto, "pagado">, alcanceMonto?: AlcanceMonto) => Promise<void>;
   eliminarImpuesto: (id: string) => Promise<void>;
   registrarPago: (entrada: Omit<Pago, "id">) => Promise<void>;
   eliminarPago: (id: string) => Promise<void>;
@@ -70,6 +76,11 @@ export function DatosProvider({ children }: { children: ReactNode }) {
         datosRef.current = cargados;
         setDatos(cargados);
         setErrorCarga(null);
+        // Generación de impuestos recurrentes en segundo plano: no bloquea la UI.
+        Promise.resolve().then(() => {
+          if (gen !== generacion.current || !lecturaCompleta.current) return;
+          void mutar((prev) => asegurarOcurrenciasImpuestos(prev, hoyISO(), randomUUID));
+        });
       })
       .catch(() => {
         if (gen !== generacion.current) return;
@@ -78,6 +89,8 @@ export function DatosProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         if (gen === generacion.current) setCargando(false);
       });
+    // mutar es estable ([]); no re-cargar al montar de nuevo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const guardarPropiedad = useCallback(
@@ -113,23 +126,70 @@ export function DatosProvider({ children }: { children: ReactNode }) {
   const agregarImpuesto = useCallback(
     async (entrada: Omit<Impuesto, "id" | "pagado">) => {
       const id = randomUUID();
-      await mutar((prev) => ({
-        ...prev,
-        impuestos: [{ ...entrada, id, pagado: false }, ...prev.impuestos],
-      }));
+      const hoy = hoyISO();
+      await mutar((prev) => {
+        const base: Impuesto = {
+          ...entrada,
+          id,
+          pagado: false,
+          montoActualizadoEn: entrada.montoActualizadoEn ?? hoy,
+        };
+        const impuesto: Impuesto = esRecurrente(base)
+          ? {
+              ...base,
+              serieId: base.serieId ?? id,
+              diaVencimiento: base.diaVencimiento ?? diaDeFechaISO(base.fechaVencimiento),
+              estadoSerie: base.estadoSerie ?? "activa",
+            }
+          : { ...base, frecuencia: "unica" };
+        const conNuevo = { ...prev, impuestos: [impuesto, ...prev.impuestos] };
+        return esRecurrente(impuesto)
+          ? asegurarOcurrenciasImpuestos(conNuevo, hoy, randomUUID)
+          : conNuevo;
+      });
       return id;
     },
     [mutar],
   );
 
   const actualizarImpuesto = useCallback(
-    async (entrada: Omit<Impuesto, "pagado">) => {
-      await mutar((prev) => ({
-        ...prev,
-        impuestos: prev.impuestos.map((item) =>
+    async (entrada: Omit<Impuesto, "pagado">, alcanceMonto: AlcanceMonto = "solo") => {
+      const hoy = hoyISO();
+      await mutar((prev) => {
+        const anterior = prev.impuestos.find((item) => item.id === entrada.id);
+        if (!anterior) return prev;
+        let impuestos = prev.impuestos.map((item) =>
           item.id === entrada.id ? { ...entrada, pagado: item.pagado } : item,
-        ),
-      }));
+        );
+        const montoCambio = anterior.monto !== entrada.monto || anterior.moneda !== entrada.moneda;
+        if (montoCambio) {
+          impuestos = aplicarMontoImpuesto(impuestos, {
+            id: entrada.id,
+            monto: entrada.monto,
+            moneda: entrada.moneda,
+            alcance: alcanceMonto,
+            hoy,
+          });
+        }
+        // Concepto / frecuencia / estado de serie: alinear miembros no pagados de la serie.
+        if (esRecurrente(entrada) && entrada.serieId) {
+          impuestos = impuestos.map((item) => {
+            if (item.pagado) return item;
+            if ((item.serieId ?? item.id) !== entrada.serieId) return item;
+            return {
+              ...item,
+              concepto: entrada.concepto,
+              frecuencia: entrada.frecuencia,
+              diaVencimiento: entrada.diaVencimiento ?? item.diaVencimiento,
+              estadoSerie: entrada.estadoSerie ?? item.estadoSerie,
+            };
+          });
+        }
+        const siguiente = { ...prev, impuestos };
+        return esRecurrente(entrada)
+          ? asegurarOcurrenciasImpuestos(siguiente, hoy, randomUUID)
+          : siguiente;
+      });
     },
     [mutar],
   );

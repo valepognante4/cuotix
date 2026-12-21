@@ -5,11 +5,17 @@ import { redondearMoneda } from "./format";
 
 export const ETIQUETA_FRECUENCIA_AJUSTE: Record<FrecuenciaAjusteAlquiler, string> = {
   0: "Sin ajuste",
-  3: "Cada 3 meses",
-  4: "Cada 4 meses",
-  6: "Cada 6 meses",
-  12: "Cada 12 meses",
+  3: "Trimestral",
+  4: "Cuatrimestral",
+  6: "Semestral",
+  12: "Anual",
 };
+
+export const ETIQUETA_TIPO_AJUSTE = {
+  icl: "ICL",
+  porcentaje: "Porcentaje fijo",
+  manual: "Lo cargo yo",
+} as const;
 
 export function esFrecuenciaAjuste(valor: unknown): valor is FrecuenciaAjusteAlquiler {
   return typeof valor === "number" && (FRECUENCIAS_AJUSTE_ALQUILER as readonly number[]).includes(valor);
