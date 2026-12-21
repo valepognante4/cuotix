@@ -22,8 +22,14 @@ import { useCotizacion } from "../context/CotizacionContext";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { textoEstadoCotizacion, totalesVista } from "../domain/cotizacion";
-import { formatoFecha, formatoMoneda, tituloMes } from "../domain/format";
-import { ordenarPropiedades, proximosVencimientos, resumenDelMes, saldoTotalRestante } from "../domain/estadoCuenta";
+import { formatoFecha, formatoMoneda, redondearMoneda, tituloMes } from "../domain/format";
+import {
+  ordenarPropiedades,
+  proximosVencimientos,
+  resumenDelMes,
+  saldoTotalRestante,
+  type Obligacion,
+} from "../domain/estadoCuenta";
 import type { ResumenPropiedad } from "../domain/estadoCuenta";
 import { SelectorTipoDolarSheet } from "../components/SelectorTipoDolarSheet";
 import { Aviso } from "../components/piezas";
@@ -120,6 +126,25 @@ function avanceDias(dias: number): number {
   return Math.max(0, Math.min(1, 1 - dias / VENTANA_DIAS));
 }
 
+/** Totales atrasados por moneda, sin mezclar ARS con USD ni a pagar con a cobrar. */
+function totalesAtrasadosPorMoneda(atrasados: Obligacion[]) {
+  const base: Record<"ingreso" | "egreso", Record<Moneda, number>> = {
+    ingreso: { ARS: 0, USD: 0 },
+    egreso: { ARS: 0, USD: 0 },
+  };
+  for (const item of atrasados) {
+    base[item.sentido][item.moneda] = redondearMoneda(base[item.sentido][item.moneda] + item.monto);
+  }
+  const filas: { sentido: "ingreso" | "egreso"; moneda: Moneda; monto: number }[] = [];
+  for (const sentido of ["egreso", "ingreso"] as const) {
+    for (const moneda of MONEDAS) {
+      const monto = base[sentido][moneda];
+      if (monto > 0) filas.push({ sentido, moneda, monto });
+    }
+  }
+  return filas;
+}
+
 export function ResumenScreen({ navigation }: Props) {
   const auth = useAuth();
   const recorrido = useRecorrido();
@@ -135,6 +160,11 @@ export function ResumenScreen({ navigation }: Props) {
   const mes = resumenDelMes(datos, cartera.hoy, cartera);
   const saldo = useMemo(() => saldoTotalRestante(cartera), [cartera]);
   const proximo = proximosVencimientos(datos, cartera.hoy, 1, cartera)[0];
+  const variasAtrasadas = general.atrasadas > 1;
+  const totalesAtrasados = useMemo(
+    () => totalesAtrasadosPorMoneda(general.atrasados),
+    [general.atrasados],
+  );
   const hayPropiedades = datos.propiedades.length > 0;
   const preparado = definido && recorrido.asentado;
   const [monedaVista, setMonedaVista] = useState<Moneda>("ARS");
@@ -202,51 +232,105 @@ export function ResumenScreen({ navigation }: Props) {
 
             <Seccion indice={1} preparado={preparado} reducir={reducir}>
               <View style={estilos.tarjeta}>
-                <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Próximo vencimiento</Text>
-                {proximo ? (
-                  <View style={estilos.proximoFila}>
+                {variasAtrasadas ? (
+                  <>
+                    <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Atrasadas</Text>
+                    <View style={estilos.proximoFila}>
+                      <View style={estilos.proximoDatos}>
+                        <Text style={[tipo.semi, estilos.proximoPropiedad]}>
+                          {general.atrasadas} propiedades atrasadas
+                        </Text>
+                        {totalesAtrasados.length === 0 ? (
+                          <Text style={[tipo.texto, estilos.ayuda]}>Hay vencimientos impagos sin monto.</Text>
+                        ) : (
+                          totalesAtrasados.map((fila) => (
+                            <View key={`${fila.sentido}-${fila.moneda}`} style={estilos.atrasadoFila}>
+                              <Text style={[tipo.texto, estilos.ayuda]}>
+                                {fila.sentido === "ingreso" ? "A cobrar" : "A pagar"} · {fila.moneda}
+                              </Text>
+                              <Text
+                                style={[
+                                  tipo.numero,
+                                  estilos.proximoMonto,
+                                  fila.sentido === "ingreso" && estilos.cobrar,
+                                ]}
+                              >
+                                {formatoMoneda(fila.monto, fila.moneda)}
+                              </Text>
+                            </View>
+                          ))
+                        )}
+                      </View>
+                      <Aro
+                        progreso={1}
+                        color={ROJO}
+                        etiqueta={String(general.atrasadas)}
+                        detalle="atras."
+                        reducir={reducir}
+                        preparado={preparado}
+                      />
+                    </View>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => navigation.navigate("PropiedadDetalle", { id: proximo.propiedadId })}
-                      style={estilos.proximoDatos}
+                      onPress={() => irAPropiedades("atrasado")}
+                      style={({ pressed }) => [estilos.boton, pressed && estilos.presionada]}
                     >
-                      <Text style={[tipo.semi, estilos.proximoPropiedad]} numberOfLines={2}>
-                        {proximo.titulo}
-                      </Text>
-                      <Text style={[tipo.numero, estilos.proximoMonto]}>
-                        {formatoMoneda(proximo.monto, proximo.moneda)}
-                      </Text>
-                      <Text style={[tipo.texto, estilos.ayuda]}>
-                        {proximo.sentido === "ingreso" ? "A cobrar" : "A pagar"} · {formatoFecha(proximo.fechaVencimiento)}
-                      </Text>
+                      <Text style={[tipo.boton, estilos.botonTexto]}>Ver propiedades</Text>
                     </Pressable>
-                    <Aro
-                      progreso={avanceDias(proximo.diasHastaVencimiento)}
-                      color={proximo.diasHastaVencimiento < 0 ? ROJO : AMBAR}
-                      etiqueta={
-                        proximo.diasHastaVencimiento === 0
-                          ? "Hoy"
-                          : String(Math.abs(proximo.diasHastaVencimiento))
-                      }
-                      detalle={proximo.diasHastaVencimiento === 0 ? undefined : "días"}
-                      reducir={reducir}
-                      preparado={preparado}
-                    />
-                  </View>
+                  </>
                 ) : (
-                  <Text style={[tipo.texto, estilos.ayuda]}>No hay vencimientos pendientes.</Text>
+                  <>
+                    <Text style={[tipo.cartel, estilos.tituloTarjeta]}>Próximo vencimiento</Text>
+                    {proximo ? (
+                      <View style={estilos.proximoFila}>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => navigation.navigate("PropiedadDetalle", { id: proximo.propiedadId })}
+                          style={estilos.proximoDatos}
+                        >
+                          <Text style={[tipo.semi, estilos.proximoPropiedad]} numberOfLines={2}>
+                            {proximo.titulo}
+                          </Text>
+                          <Text style={[tipo.numero, estilos.proximoMonto]}>
+                            {formatoMoneda(proximo.monto, proximo.moneda)}
+                          </Text>
+                          <Text style={[tipo.texto, estilos.ayuda]}>
+                            {proximo.sentido === "ingreso" ? "A cobrar" : "A pagar"} ·{" "}
+                            {formatoFecha(proximo.fechaVencimiento)}
+                          </Text>
+                        </Pressable>
+                        <Aro
+                          progreso={avanceDias(proximo.diasHastaVencimiento)}
+                          color={proximo.diasHastaVencimiento < 0 ? ROJO : AMBAR}
+                          etiqueta={
+                            proximo.diasHastaVencimiento === 0
+                              ? "Hoy"
+                              : String(Math.abs(proximo.diasHastaVencimiento))
+                          }
+                          detalle={proximo.diasHastaVencimiento === 0 ? undefined : "días"}
+                          reducir={reducir}
+                          preparado={preparado}
+                        />
+                      </View>
+                    ) : (
+                      <Text style={[tipo.texto, estilos.ayuda]}>No hay vencimientos pendientes.</Text>
+                    )}
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() =>
+                        recorrido.pedir(1, () =>
+                          navigation.navigate("Propiedades", {
+                            screen: "Lista",
+                            params: { filtro: undefined },
+                          }),
+                        )
+                      }
+                      style={({ pressed }) => [estilos.boton, pressed && estilos.presionada]}
+                    >
+                      <Text style={[tipo.boton, estilos.botonTexto]}>Ver propiedades</Text>
+                    </Pressable>
+                  </>
                 )}
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() =>
-                    recorrido.pedir(1, () =>
-                      navigation.navigate("Propiedades", { screen: "Lista", params: { filtro: undefined } }),
-                    )
-                  }
-                  style={({ pressed }) => [estilos.boton, pressed && estilos.presionada]}
-                >
-                  <Text style={[tipo.boton, estilos.botonTexto]}>Ver propiedades</Text>
-                </Pressable>
               </View>
             </Seccion>
 
@@ -959,6 +1043,10 @@ const estilos = StyleSheet.create({
     color: AMBAR,
     fontSize: 22,
     lineHeight: 28,
+  },
+  atrasadoFila: {
+    gap: 2,
+    marginTop: 6,
   },
   aro: {
     width: 92,
