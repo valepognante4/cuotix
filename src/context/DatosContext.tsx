@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { randomUUID } from "expo-crypto";
+import { aplicarAjusteAlquiler } from "../domain/ajusteAlquiler";
 import {
   aplicarFicha,
   cambiarEstadoAlquiler,
   renovarAlquileres,
   type EntradaFicha,
 } from "../domain/alquileres";
-import type { EstadoAlquiler } from "../types/models";
+import type { EstadoAlquiler, FrecuenciaAjusteAlquiler } from "../types/models";
 import {
   recortePropiedad,
   restaurarPropiedad,
@@ -39,6 +40,12 @@ type DatosContextValue = {
   registrarPago: (entrada: Omit<Pago, "id">) => Promise<void>;
   eliminarPago: (id: string) => Promise<void>;
   setEstadoAlquiler: (contratoId: string, estado: EstadoAlquiler) => Promise<void>;
+  aplicarAjuste: (entrada: {
+    contratoId: string;
+    nuevoMonto: number;
+    fechaAjuste: string;
+    frecuenciaAjuste?: FrecuenciaAjusteAlquiler;
+  }) => Promise<void>;
   vaciar: () => Promise<void>;
 };
 
@@ -254,6 +261,22 @@ export function DatosProvider({ children }: { children: ReactNode }) {
     [mutar],
   );
 
+  const aplicarAjuste = useCallback(
+    (entrada: {
+      contratoId: string;
+      nuevoMonto: number;
+      fechaAjuste: string;
+      frecuenciaAjuste?: FrecuenciaAjusteAlquiler;
+    }) =>
+      mutar((prev) =>
+        aplicarAjusteAlquiler(prev, {
+          ...entrada,
+          hoy: hoyISO(),
+        }),
+      ),
+    [mutar],
+  );
+
   const vaciar = useCallback(async () => {
     generacion.current += 1;
     lecturaCompleta.current = false;
@@ -283,6 +306,7 @@ export function DatosProvider({ children }: { children: ReactNode }) {
       registrarPago,
       eliminarPago,
       setEstadoAlquiler,
+      aplicarAjuste,
       vaciar,
     }),
     [
@@ -299,6 +323,7 @@ export function DatosProvider({ children }: { children: ReactNode }) {
       registrarPago,
       eliminarPago,
       setEstadoAlquiler,
+      aplicarAjuste,
       vaciar,
     ],
   );

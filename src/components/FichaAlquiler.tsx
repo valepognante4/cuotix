@@ -238,7 +238,8 @@ export function FichaAlquiler({
               />
             ) : (
               <Text style={[tipo.texto, estilos.ayuda]}>
-                El ICL se cargará o se tomará de la cotización en un paso siguiente. Acá solo queda configurado el tipo.
+                En el detalle de la propiedad podés consultar el ICL del BCRA o cargarlo a mano para
+                calcular el nuevo monto. No se tocan cuotas ya cobradas.
               </Text>
             )}
           </>

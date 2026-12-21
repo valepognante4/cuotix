@@ -35,6 +35,7 @@ import { ETIQUETA_FRECUENCIA, esRecurrente } from "../domain/impuestosRecurrente
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
+import { PanelAjusteIcl } from "../components/PanelAjusteIcl";
 import { uriDeFoto } from "../storage/fotos";
 import { tipo } from "../theme/tema";
 import type { EstadoCuenta, Propiedad } from "../types/models";
@@ -72,10 +73,11 @@ function useReducir() {
 }
 
 export function PropiedadDetalleScreen({ navigation, route }: Props) {
-  const { datos, eliminarPropiedad, eliminarPago, setEstadoAlquiler } = useDatos();
+  const { datos, eliminarPropiedad, eliminarPago, setEstadoAlquiler, aplicarAjuste } = useDatos();
   const cartera = useCartera();
   const insets = useSafeAreaInsets();
   const { reducir, definido } = useReducir();
+  const [panelIcl, setPanelIcl] = useState(false);
   const propiedad = datos.propiedades.find((item) => item.id === route.params.id);
   const resumen = propiedad ? cartera.porId[propiedad.id] : undefined;
   const [verCuotas, setVerCuotas] = useState(false);
@@ -261,6 +263,32 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
               }
               ultima
             />
+            {(alquiler.frecuenciaAjuste ?? 0) > 0 &&
+            (alquiler.tipoAjuste === "icl" || alquiler.tipoAjuste == null) &&
+            estadoAlquilerDe(alquiler) === "activo" ? (
+              panelIcl ? (
+                <PanelAjusteIcl
+                  contrato={alquiler}
+                  onCerrar={() => setPanelIcl(false)}
+                  onAplicar={async ({ nuevoMonto, fechaAjuste }) => {
+                    await aplicarAjuste({
+                      contratoId: alquiler.id,
+                      nuevoMonto,
+                      fechaAjuste,
+                      frecuenciaAjuste: alquiler.frecuenciaAjuste,
+                    });
+                    Alert.alert(
+                      "Ajuste aplicado",
+                      "Se actualizó el monto de las cuotas pendientes. Las cobradas y las vencidas no se tocaron.",
+                    );
+                  }}
+                />
+              ) : (
+                <Pressable onPress={() => setPanelIcl(true)} style={estilos.accionesAlquiler}>
+                  <Text style={[tipo.negrita, estilos.link]}>Calcular ajuste ICL</Text>
+                </Pressable>
+              )
+            ) : null}
             {estadoAlquilerDe(alquiler) === "activo" ? (
               <View style={estilos.accionesAlquiler}>
                 <Pressable

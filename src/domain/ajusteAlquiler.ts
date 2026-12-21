@@ -110,6 +110,35 @@ export function calcularAjusteIcl(entrada: {
   };
 }
 
+/** Misma fórmula con índices cargados a mano (fallback sin API). */
+export function calcularAjusteIclManual(entrada: {
+  montoActual: number;
+  iclAnterior: number;
+  iclNuevo: number;
+  fechaUltimoAjuste?: string;
+  fechaAjuste?: string;
+}): ResultadoAjusteIcl | { error: string } {
+  const monto = redondearMoneda(entrada.montoActual);
+  if (!(monto > 0)) return { error: "El monto actual tiene que ser mayor a 0." };
+  if (!(entrada.iclAnterior > 0) || !Number.isFinite(entrada.iclAnterior)) {
+    return { error: "Ingresá el ICL del último ajuste." };
+  }
+  if (!(entrada.iclNuevo > 0) || !Number.isFinite(entrada.iclNuevo)) {
+    return { error: "Ingresá el ICL de la fecha de ajuste." };
+  }
+  const fechaUltimo = entrada.fechaUltimoAjuste && esFechaISO(entrada.fechaUltimoAjuste)
+    ? entrada.fechaUltimoAjuste
+    : "manual";
+  const fechaNueva = entrada.fechaAjuste && esFechaISO(entrada.fechaAjuste)
+    ? entrada.fechaAjuste
+    : "manual";
+  return {
+    montoSugerido: redondearMoneda(monto * (entrada.iclNuevo / entrada.iclAnterior)),
+    iclAnterior: { valor: entrada.iclAnterior, fechaUsada: fechaUltimo, aproximado: false },
+    iclNuevo: { valor: entrada.iclNuevo, fechaUsada: fechaNueva, aproximado: false },
+  };
+}
+
 export function calcularAjustePorcentaje(montoActual: number, porcentaje: number): number | null {
   if (!(montoActual > 0) || !Number.isFinite(porcentaje)) return null;
   return redondearMoneda(montoActual * (1 + porcentaje / 100));
