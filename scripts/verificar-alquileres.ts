@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { aplicarFicha, calendarioAlquiler, ErrorFicha, renovarAlquileres } from "../src/domain/alquileres";
 import { ErrorCobro, verificarCobro } from "../src/domain/contratos";
 import { evaluarCartera, proximosVencimientos, resumenDelMes } from "../src/domain/estadoCuenta";
+import { claveMesSiguiente, enAgendaCorta } from "../src/domain/fechas";
 import { migrarDatos } from "../src/storage/migraciones";
 import { BASE_VACIA, type BaseDatos, type Pago, type Propiedad } from "../src/types/models";
 
@@ -30,11 +31,48 @@ assert.deepEqual(resumenDelMes(nuevo, hoy), [
   { moneda: "ARS", aPagar: 0, ventas: 0, alquileres: 1000.50, aCobrar: 1000.50 },
 ]);
 assert.equal(proximosVencimientos(nuevo, hoy)[0].sentido, "ingreso");
+assert.equal(claveMesSiguiente("2026-01-05"), "2026-02");
+assert.equal(enAgendaCorta("2026-02-28", "2026-01-05"), true);
+assert.equal(enAgendaCorta("2026-03-31", "2026-01-05"), false);
+const carteraCorta = evaluarCartera(nuevo, hoy);
+assert.ok(
+  carteraCorta.general.masAdelante.every(
+    (item) => item.tipoOperacion !== "alquiler" || enAgendaCorta(item.fechaVencimiento, hoy),
+  ),
+  "alquileres en agenda solo hasta el mes siguiente",
+);
+const idAlquiler = nuevo.propiedades[0]!.id;
+assert.equal(
+  carteraCorta.porId[idAlquiler]?.futuros.length,
+  12,
+  "la ventana interna de 12 meses se conserva en porId",
+);
+assert.ok(
+  (carteraCorta.general.masAdelante.filter((i) => i.propiedadId === idAlquiler).length ?? 0) <= 2,
+  "en la agenda pública el alquiler no pasa del mes siguiente",
+);
 const renovado = renovarAlquileres(nuevo, "2027-03-01");
-assert.equal(renovado.cuotas.length, 26);
+assert.equal(renovado.cuotas.length, 24, "conserva históricos y completa 12 meses desde hoy");
 assert.deepEqual(renovado.cuotas.slice(0, 12), nuevo.cuotas);
 assert.equal(renovarAlquileres(renovado, "2027-03-01"), renovado);
-assert.equal(new Set(renovado.cuotas.map((c) => c.id)).size, 26);
+assert.equal(new Set(renovado.cuotas.map((c) => c.id)).size, 24);
+assert.deepEqual(
+  renovado.cuotas.slice(12).map((c) => c.fechaVencimiento),
+  [
+    "2027-03-31",
+    "2027-04-30",
+    "2027-05-31",
+    "2027-06-30",
+    "2027-07-31",
+    "2027-08-31",
+    "2027-09-30",
+    "2027-10-31",
+    "2027-11-30",
+    "2027-12-31",
+    "2028-01-31",
+    "2028-02-29",
+  ],
+);
 assert.equal(resumenDelMes(nuevo, "2027-03-01")[0].alquileres, 1000.50);
 
 const plazo = { ...condiciones, id: "a", fechaInicio: "2028-01-31", fechaFin: "2028-02-29" };

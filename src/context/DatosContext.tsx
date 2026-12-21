@@ -1,6 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { randomUUID } from "expo-crypto";
-import { aplicarFicha, renovarAlquileres, type EntradaFicha } from "../domain/alquileres";
+import {
+  aplicarFicha,
+  cambiarEstadoAlquiler,
+  renovarAlquileres,
+  type EntradaFicha,
+} from "../domain/alquileres";
+import type { EstadoAlquiler } from "../types/models";
 import {
   recortePropiedad,
   restaurarPropiedad,
@@ -26,6 +32,7 @@ type DatosContextValue = {
   eliminarImpuesto: (id: string) => Promise<void>;
   registrarPago: (entrada: Omit<Pago, "id">) => Promise<void>;
   eliminarPago: (id: string) => Promise<void>;
+  setEstadoAlquiler: (contratoId: string, estado: EstadoAlquiler) => Promise<void>;
   vaciar: () => Promise<void>;
 };
 
@@ -181,6 +188,12 @@ export function DatosProvider({ children }: { children: ReactNode }) {
     [mutar],
   );
 
+  const setEstadoAlquiler = useCallback(
+    (contratoId: string, estado: EstadoAlquiler) =>
+      mutar((prev) => cambiarEstadoAlquiler(prev, contratoId, estado)),
+    [mutar],
+  );
+
   const vaciar = useCallback(async () => {
     generacion.current += 1;
     lecturaCompleta.current = false;
@@ -209,6 +222,7 @@ export function DatosProvider({ children }: { children: ReactNode }) {
       eliminarImpuesto,
       registrarPago,
       eliminarPago,
+      setEstadoAlquiler,
       vaciar,
     }),
     [
@@ -224,6 +238,7 @@ export function DatosProvider({ children }: { children: ReactNode }) {
       eliminarImpuesto,
       registrarPago,
       eliminarPago,
+      setEstadoAlquiler,
       vaciar,
     ],
   );

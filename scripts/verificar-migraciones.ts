@@ -57,10 +57,16 @@ async function verificar() {
   const original = JSON.stringify({ ...anterior, datoExtra: "conservar" }, null, 2);
   memoria.set(v1, original);
   const datos = await repo.cargarDatos();
-  const impuestosMigrados = anterior.impuestos.map((item) => ({ ...item, moneda: "USD" as const }));
+  const impuestosMigrados = anterior.impuestos.map((item) => ({
+    ...item,
+    moneda: "USD" as const,
+    frecuencia: "unica" as const,
+  }));
   assert.deepEqual(datos, { ...BASE_VACIA, ...anterior, impuestos: impuestosMigrados, datoExtra: "conservar" });
   assert.deepEqual(migrarDatos(datos), datos);
   assert.equal(datos.impuestos[0].moneda, "USD");
+  assert.equal(datos.impuestos[0].frecuencia, "unica");
+  assert.deepEqual(migrarDatos(datos), migrarDatos(migrarDatos(datos)), "migración idempotente");
   assert.deepEqual(escrituras, []);
   assert.equal(estadoComercialDe(propiedad), "alquilada");
   assert.equal(estadoComercialDe({ ...propiedad, estadoPropiedad: "en_financiacion" }), undefined);
@@ -87,7 +93,9 @@ async function verificar() {
   const recargados = await repo.cargarDatos();
   assert.equal(memoria.get(v1), original);
   assert.deepEqual(escrituras, [v2]);
-  assert.deepEqual(recargados, conAlquiler);
+  assert.deepEqual(recargados, migrarDatos(conAlquiler));
+  assert.equal((recargados.contratos[0] as { frecuenciaAjuste?: number }).frecuenciaAjuste, 0);
+  assert.equal((recargados.contratos[0] as { fechaUltimoAjuste?: string }).fechaUltimoAjuste, "2026-01-01");
   const planes = planesDePropiedad(recargados, propiedad);
   assert.deepEqual(planes.map((p) => [p.tipo, p.sentido, p.moneda]), [
     ["compra", "egreso", "USD"],

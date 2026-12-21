@@ -718,6 +718,7 @@ function TarjetaCarrusel({
   const totales = resumen?.cuotasTotales ?? 0;
   const pagadas = resumen?.cuotasPagadas ?? 0;
   const avance = totales > 0 ? Math.min(100, Math.round((pagadas / totales) * 100)) : 0;
+  const esAlquiler = propiedad.tipoOperacion === "alquiler";
 
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [estilos.ficha, pressed && estilos.presionada]}>
@@ -732,7 +733,9 @@ function TarjetaCarrusel({
         <Text style={[tipo.semi, estilos.fichaTitulo]} numberOfLines={2}>
           {propiedad.titulo}
         </Text>
-        {totales > 0 ? (
+        {esAlquiler ? (
+          <Text style={[tipo.texto, estilos.fichaCuotas]}>Alquiler</Text>
+        ) : totales > 0 ? (
           <>
             <View style={estilos.fichaPista}>
               <View style={[estilos.fichaRelleno, { width: `${avance}%` }]} />

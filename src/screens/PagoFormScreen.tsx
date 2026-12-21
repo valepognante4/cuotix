@@ -29,6 +29,7 @@ import {
   montoAInput,
   parseEnteroPositivo,
   parseMonto,
+  tituloMes,
 } from "../domain/format";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
@@ -88,6 +89,7 @@ export function PagoFormScreen({ navigation, route }: Props) {
   const [errores, setErrores] = useState<{ numero?: string; impuesto?: string; monto?: string; fecha?: string }>({});
   const [guardando, setGuardando] = useState(false);
 
+  const esAlquiler = cuotas[0]?.tipoOperacion === "alquiler" || propiedad?.tipoOperacion === "alquiler";
   const cobro = tipoPago === "cuota" && cuotas.length > 0 && cuotas[0].tipoOperacion !== "compra";
   const titulo = cobro ? "Registrar cobro" : "Registrar pago";
   const numeroCuota = parseEnteroPositivo(numero, limite);
@@ -123,11 +125,16 @@ export function PagoFormScreen({ navigation, route }: Props) {
     if (!fechaISO) siguientes.fecha = "Usá el formato DD/MM/AAAA.";
 
     if (tipoPago === "cuota") {
-      if (cuotas.length === 0) siguientes.numero = "Esta propiedad no tiene un plan de cuotas.";
-      else if (!cuota) siguientes.numero = "Ese número de cuota no existe.";
-      else if (cuota.pagada) siguientes.numero = "Esa cuota ya está paga.";
-      else if (cuota.tipoOperacion === "alquiler" && montoNumero != null && montoNumero > cuota.pendiente) {
-        siguientes.monto = "El cobro no puede superar el saldo de la cuota.";
+      if (cuotas.length === 0) {
+        siguientes.numero = esAlquiler
+          ? "Este alquiler no tiene meses para cobrar."
+          : "Esta propiedad no tiene un plan de cuotas.";
+      } else if (!cuota) {
+        siguientes.numero = esAlquiler ? "Ese mes no existe." : "Ese número de cuota no existe.";
+      } else if (cuota.pagada) {
+        siguientes.numero = esAlquiler ? "Ese mes ya está cobrado." : "Esa cuota ya está paga.";
+      } else if (cuota.tipoOperacion === "alquiler" && montoNumero != null && montoNumero > cuota.pendiente) {
+        siguientes.monto = "El cobro no puede superar el saldo del mes.";
       }
     }
     if (tipoPago === "impuesto" && !impuesto) siguientes.impuesto = "Elegí un impuesto impago.";
@@ -241,7 +248,7 @@ export function PagoFormScreen({ navigation, route }: Props) {
                     style={[estilos.segmentoItem, activo && estilos.segmentoActivo]}
                   >
                     <Text style={[tipo.semi, estilos.segmentoTexto, activo && estilos.segmentoTextoActivo]}>
-                      {valor === "cuota" ? "Cuota" : "Impuesto"}
+                      {valor === "cuota" ? (esAlquiler ? "Mes" : "Cuota") : "Impuesto"}
                     </Text>
                   </Pressable>
                 );
@@ -250,7 +257,7 @@ export function PagoFormScreen({ navigation, route }: Props) {
 
             {tipoPago === "cuota" ? (
               cuotas.length > 0 ? (
-                <TarjetaFicha titulo="Cuota a pagar">
+                <TarjetaFicha titulo={esAlquiler ? "Mes a cobrar" : "Cuota a pagar"}>
                   {planes.length > 1 ? (
                     <ChipsFicha
                       etiqueta="Operación"
@@ -271,46 +278,84 @@ export function PagoFormScreen({ navigation, route }: Props) {
                   ) : null}
                   {cuota ? (
                     <View style={estilos.resumenCuota}>
-                      <Text style={[tipo.cartel, estilos.blanco]}>Cuota {cuota.numero}</Text>
+                      <Text style={[tipo.cartel, estilos.blanco]}>
+                        {esAlquiler ? tituloMes(cuota.fechaVencimiento) : `Cuota ${cuota.numero}`}
+                      </Text>
                       <Text style={[tipo.texto, estilos.ayudaClara]}>
                         Vence {formatoFecha(cuota.fechaVencimiento)}
                       </Text>
                       <Text style={[tipo.numero, estilos.pendienteChico]}>
-                        {cuota.pagada ? "Ya está paga" : `Pendiente ${formatoMoneda(cuota.pendiente, cuota.moneda)}`}
+                        {cuota.pagada
+                          ? esAlquiler
+                            ? "Ya está cobrado"
+                            : "Ya está paga"
+                          : `Pendiente ${formatoMoneda(cuota.pendiente, cuota.moneda)}`}
                       </Text>
                     </View>
                   ) : (
-                    <Text style={[tipo.texto, estilos.ayudaClara]}>Elegí el número de cuota.</Text>
+                    <Text style={[tipo.texto, estilos.ayudaClara]}>
+                      {esAlquiler ? "Elegí el mes." : "Elegí el número de cuota."}
+                    </Text>
                   )}
                   {proxima ? (
                     <Pressable onPress={() => elegirCuota(proxima.numero)} style={estilos.atajo}>
                       <Text style={[tipo.semi, estilos.atajoTexto]}>
-                        Próxima impaga · cuota {proxima.numero} · {formatoFecha(proxima.fechaVencimiento)}
+                        {esAlquiler
+                          ? `Próximo · ${tituloMes(proxima.fechaVencimiento)} · ${formatoFecha(proxima.fechaVencimiento)}`
+                          : `Próxima impaga · cuota ${proxima.numero} · ${formatoFecha(proxima.fechaVencimiento)}`}
                       </Text>
                     </Pressable>
                   ) : (
-                    <Text style={[tipo.texto, estilos.ayudaClara]}>Todas las cuotas del plan están pagas.</Text>
+                    <Text style={[tipo.texto, estilos.ayudaClara]}>
+                      {esAlquiler ? "Todos los meses visibles están cobrados." : "Todas las cuotas del plan están pagas."}
+                    </Text>
                   )}
-                  <CampoFicha
-                    etiqueta="Número de cuota"
-                    icono="list-outline"
-                    valor={numero}
-                    onChange={(valor) => {
-                      const limpio = valor.replace(/\D/g, "").slice(0, String(limite).length);
-                      setNumero(limpio);
-                      const n = parseEnteroPositivo(limpio, limite);
-                      const elegida = n ? cuotas.find((item) => item.numero === n) : undefined;
-                      if (elegida && !elegida.pagada) setMonto(montoAInput(elegida.pendiente));
-                      setErrores((actual) => ({ ...actual, numero: undefined }));
-                    }}
-                    teclado="number-pad"
-                    error={errores.numero}
-                  />
+                  {esAlquiler ? null : (
+                    <CampoFicha
+                      etiqueta="Número de cuota"
+                      icono="list-outline"
+                      valor={numero}
+                      onChange={(valor) => {
+                        const limpio = valor.replace(/\D/g, "").slice(0, String(limite).length);
+                        setNumero(limpio);
+                        const n = parseEnteroPositivo(limpio, limite);
+                        const elegida = n ? cuotas.find((item) => item.numero === n) : undefined;
+                        if (elegida && !elegida.pagada) setMonto(montoAInput(elegida.pendiente));
+                        setErrores((actual) => ({ ...actual, numero: undefined }));
+                      }}
+                      teclado="number-pad"
+                      error={errores.numero}
+                    />
+                  )}
+                  {esAlquiler ? (
+                    <View style={{ gap: 8 }}>
+                      {cuotas
+                        .filter((item) => !item.pagada)
+                        .slice(0, 6)
+                        .map((item) => {
+                          const activo = item.numero === cuota?.numero;
+                          return (
+                            <Pressable
+                              key={item.cuotaId ?? item.numero}
+                              onPress={() => elegirCuota(item.numero)}
+                              style={[estilos.atajo, activo && { borderColor: "#F2B35D" }]}
+                            >
+                              <Text style={[tipo.semi, estilos.atajoTexto]}>
+                                {tituloMes(item.fechaVencimiento)} · {formatoMoneda(item.pendiente, item.moneda)}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      {errores.numero ? <Text style={[tipo.texto, { color: "#F3C2BA" }]}>{errores.numero}</Text> : null}
+                    </View>
+                  ) : null}
                 </TarjetaFicha>
               ) : (
                 <View style={estilos.tarjeta}>
                   <Text style={[tipo.texto, estilos.ayudaClara]}>
-                    Esta propiedad no tiene un plan de cuotas. Podés registrar un impuesto o editar la financiación.
+                    {esAlquiler
+                      ? "Este alquiler no tiene meses para cobrar. Podés registrar un impuesto."
+                      : "Esta propiedad no tiene un plan de cuotas. Podés registrar un impuesto o editar la financiación."}
                   </Text>
                 </View>
               )

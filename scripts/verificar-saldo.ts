@@ -98,6 +98,7 @@ const conImpuesto = {
       moneda: "ARS" as const,
       fechaVencimiento: "2026-01-20",
       pagado: false,
+      frecuencia: "unica" as const,
     },
     {
       id: "imp-usd",
@@ -107,6 +108,7 @@ const conImpuesto = {
       moneda: "USD" as const,
       fechaVencimiento: "2026-01-15",
       pagado: false,
+      frecuencia: "unica" as const,
     },
   ],
 };

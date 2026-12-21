@@ -21,14 +21,16 @@ import {
   formatoMoneda,
   montoAInput,
   textoPlazo,
+  tituloMes,
   ETIQUETA_ESTADO_CUENTA,
   ETIQUETA_ESTADO_PROPIEDAD,
   ETIQUETA_INMUEBLE,
   ETIQUETA_OPERACION,
 } from "../domain/format";
-import { diasEntre } from "../domain/fechas";
+import { claveMes, diasEntre } from "../domain/fechas";
 import type { CuotaOperacion } from "../domain/contratos";
-import { alquilerDe } from "../domain/alquileres";
+import { alquilerDe, estadoAlquilerDe } from "../domain/alquileres";
+import { ETIQUETA_FRECUENCIA_AJUSTE } from "../domain/ajusteAlquiler";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
@@ -69,13 +71,14 @@ function useReducir() {
 }
 
 export function PropiedadDetalleScreen({ navigation, route }: Props) {
-  const { datos, eliminarPropiedad, eliminarPago } = useDatos();
+  const { datos, eliminarPropiedad, eliminarPago, setEstadoAlquiler } = useDatos();
   const cartera = useCartera();
   const insets = useSafeAreaInsets();
   const { reducir, definido } = useReducir();
   const propiedad = datos.propiedades.find((item) => item.id === route.params.id);
   const resumen = propiedad ? cartera.porId[propiedad.id] : undefined;
   const [verCuotas, setVerCuotas] = useState(false);
+  const [verProximosMeses, setVerProximosMeses] = useState(false);
   const [verPagos, setVerPagos] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
   const [borrando, setBorrando] = useState(false);
@@ -125,9 +128,19 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const persona = datos.personas.find((p) => p.id === propiedad.contraparteId);
   const porCuota = new Map(resumen.cuotas.map((cuota) => [cuota.cuotaId, cuota]));
   const porImpuesto = new Map(impuestos.map((item) => [item.id, item]));
-  const impagas = resumen.cuotas.filter((cuota) => !cuota.pagada)
+  const cuotasCompraVenta = resumen.cuotas
+    .filter((cuota) => cuota.tipoOperacion !== "alquiler")
     .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
-  const cuotasVisibles = verCuotas ? resumen.cuotas : impagas.slice(0, 6);
+  const cobrosAlquiler = resumen.cuotas
+    .filter((cuota) => cuota.tipoOperacion === "alquiler")
+    .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
+  const impagasCompraVenta = cuotasCompraVenta.filter((cuota) => !cuota.pagada);
+  const cuotasVisibles = verCuotas ? cuotasCompraVenta : impagasCompraVenta.slice(0, 6);
+  const mesHoy = cartera.hoy.slice(0, 7);
+  const cobrosActuales = cobrosAlquiler.filter((c) => claveMes(c.fechaVencimiento) <= mesHoy);
+  const cobrosFuturos = cobrosAlquiler.filter((c) => claveMes(c.fechaVencimiento) > mesHoy && !c.pagada);
+  const futurosVisibles = verProximosMeses ? cobrosFuturos : cobrosFuturos.slice(0, 2);
+  const cobrosVisibles = [...cobrosActuales, ...futurosVisibles];
   const pagosVisibles = verPagos ? pagos : pagos.slice(0, 6);
   const fotoUri = uriDeFoto(propiedad.foto);
   const direccion = propiedad.direccion.trim();
@@ -174,7 +187,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
         <Text style={[tipo.texto, estilos.direccion]}>{direccion || "Sin dirección"}</Text>
 
         <View style={estilos.tarjeta}>
-          {resumen.cuotasTotales > 0 ? (
+          {resumen.cuotasTotales > 0 && !(alquiler && !alquiler.fechaFin) ? (
             <View style={estilos.progreso}>
               <Text style={[tipo.semi, estilos.progresoTexto]}>
                 {resumen.cuotasPagadas} de {resumen.cuotasTotales}
@@ -215,7 +228,67 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
             {alquiler.depositoGarantia != null ? (
               <Linea etiqueta="Depósito" valor={formatoMoneda(alquiler.depositoGarantia, alquiler.moneda)} />
             ) : null}
-            <Linea etiqueta="Ajuste" valor={alquiler.ajusteCadaMeses ? `Cada ${alquiler.ajusteCadaMeses} meses` : "Sin ajuste"} ultima />
+            <Linea
+              etiqueta="Ajuste"
+              valor={ETIQUETA_FRECUENCIA_AJUSTE[alquiler.frecuenciaAjuste ?? 0]}
+            />
+            <Linea
+              etiqueta="Estado del contrato"
+              valor={
+                estadoAlquilerDe(alquiler) === "pausado"
+                  ? "Pausado"
+                  : estadoAlquilerDe(alquiler) === "terminado"
+                    ? "Terminado"
+                    : "Activo"
+              }
+              ultima
+            />
+            {estadoAlquilerDe(alquiler) === "activo" ? (
+              <View style={estilos.accionesAlquiler}>
+                <Pressable
+                  onPress={() =>
+                    Alert.alert(
+                      "Pausar alquiler",
+                      "No se van a generar meses nuevos. Los pendientes siguen hasta que los cobres o los borres.",
+                      [
+                        { text: "Cancelar", style: "cancel" },
+                        {
+                          text: "Pausar",
+                          onPress: () => void setEstadoAlquiler(alquiler.id, "pausado"),
+                        },
+                      ],
+                    )
+                  }
+                >
+                  <Text style={[tipo.negrita, estilos.link]}>Pausar</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    Alert.alert(
+                      "Terminar alquiler",
+                      "Se deja de generar meses nuevos. El historial de cobros se conserva.",
+                      [
+                        { text: "Cancelar", style: "cancel" },
+                        {
+                          text: "Terminar",
+                          style: "destructive",
+                          onPress: () => void setEstadoAlquiler(alquiler.id, "terminado"),
+                        },
+                      ],
+                    )
+                  }
+                >
+                  <Text style={[tipo.negrita, estilos.peligro]}>Terminar</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                onPress={() => void setEstadoAlquiler(alquiler.id, "activo")}
+                style={estilos.accionesAlquiler}
+              >
+                <Text style={[tipo.negrita, estilos.link]}>Reactivar alquiler</Text>
+              </Pressable>
+            )}
           </View>
         ) : null}
         <View style={estilos.tarjeta}>
@@ -237,10 +310,10 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           </View>
         ) : null}
 
-        {propiedad.esFinanciado || resumen.cuotasTotales > 0 ? (
+        {cuotasCompraVenta.length > 0 || (propiedad.esFinanciado && !alquiler) ? (
           <View style={estilos.tarjeta}>
             <Text style={[tipo.semi, estilos.seccion]}>Cuotas</Text>
-            {resumen.cuotasTotales === 0 ? (
+            {cuotasCompraVenta.length === 0 ? (
               <Text style={[tipo.texto, estilos.suave]}>Editá la propiedad para definir cantidad, monto y próximo vencimiento de cuota.</Text>
             ) : cuotasVisibles.length === 0 ? (
               <Text style={[tipo.texto, estilos.suave]}>Todas las cuotas están pagas.</Text>
@@ -262,9 +335,70 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
                 />
               ))
             )}
-            {resumen.cuotasTotales > 0 && (impagas.length > 6 || resumen.cuotasPagadas > 0) ? (
+            {cuotasCompraVenta.length > 0 && (impagasCompraVenta.length > 6 || cuotasCompraVenta.some((c) => c.pagada)) ? (
               <Pressable onPress={() => setVerCuotas((valor) => !valor)}>
                 <Text style={[tipo.negrita, estilos.link]}>{verCuotas ? "Ver solo pendientes" : "Ver cronograma completo"}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {cobrosAlquiler.length > 0 ? (
+          <View style={estilos.tarjeta}>
+            <Text style={[tipo.semi, estilos.seccion]}>Cobros por mes</Text>
+            {cobrosVisibles.length === 0 ? (
+              <Text style={[tipo.texto, estilos.suave]}>No hay meses para mostrar.</Text>
+            ) : (
+              cobrosVisibles.map((cuota) => {
+                const futuro = claveMes(cuota.fechaVencimiento) > mesHoy;
+                return (
+                  <FilaCuota
+                    key={cuota.cuotaId ?? cuota.numero}
+                    cuota={cuota}
+                    hoy={cartera.hoy}
+                    modoAlquiler
+                    proximo={futuro && !cuota.pagada}
+                    animar={definido && !reducir && recienPagadas.includes(cuota.cuotaId ?? String(cuota.numero))}
+                    onPagar={() =>
+                      navigation.navigate("PagoForm", {
+                        propiedadId: propiedad.id,
+                        tipo: "cuota",
+                        contratoId: cuota.contratoId,
+                        numeroCuota: cuota.numero,
+                      })
+                    }
+                    onCobrarAnticipado={
+                      futuro && !cuota.pagada
+                        ? () => {
+                            Alert.alert(
+                              "Cobrar anticipado",
+                              `¿Registramos el cobro de ${tituloMes(cuota.fechaVencimiento)} antes de tiempo?`,
+                              [
+                                { text: "Cancelar", style: "cancel" },
+                                {
+                                  text: "Cobrar",
+                                  onPress: () =>
+                                    navigation.navigate("PagoForm", {
+                                      propiedadId: propiedad.id,
+                                      tipo: "cuota",
+                                      contratoId: cuota.contratoId,
+                                      numeroCuota: cuota.numero,
+                                    }),
+                                },
+                              ],
+                            );
+                          }
+                        : undefined
+                    }
+                  />
+                );
+              })
+            )}
+            {cobrosFuturos.length > 2 ? (
+              <Pressable onPress={() => setVerProximosMeses((valor) => !valor)}>
+                <Text style={[tipo.negrita, estilos.link]}>
+                  {verProximosMeses ? "Ver menos meses" : "Ver próximos meses"}
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -304,8 +438,15 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
                 <View style={estilos.flex}>
                   <Text style={[tipo.negrita, estilos.itemTitulo]}>
                     {pago.tipo === "cuota"
-                      ? `${ETIQUETA_OPERACION[porCuota.get(pago.cuotaId)?.tipoOperacion ?? propiedad.tipoOperacion]} · Cuota ${pago.numeroCuota ?? "—"}`
-                      : "Impuesto"} · {pago.medioPago}
+                      ? (() => {
+                          const cuotaPago = porCuota.get(pago.cuotaId);
+                          const tipoOp = cuotaPago?.tipoOperacion ?? propiedad.tipoOperacion;
+                          if (tipoOp === "alquiler") {
+                            return `${tituloMes(cuotaPago?.fechaVencimiento ?? pago.fechaPago)} · ${pago.medioPago}`;
+                          }
+                          return `${ETIQUETA_OPERACION[tipoOp]} · Cuota ${pago.numeroCuota ?? "—"} · ${pago.medioPago}`;
+                        })()
+                      : `Impuesto · ${pago.medioPago}`}
                   </Text>
                   <Text style={[tipo.texto, estilos.suave]}>
                     {formatoFecha(pago.fechaPago)}
@@ -455,17 +596,30 @@ function FilaCuota({
   hoy,
   animar,
   onPagar,
+  modoAlquiler = false,
+  proximo = false,
+  onCobrarAnticipado,
 }: {
   cuota: CuotaOperacion;
   hoy: string;
   animar: boolean;
   onPagar: () => void;
+  modoAlquiler?: boolean;
+  proximo?: boolean;
+  onCobrarAnticipado?: () => void;
 }) {
   const opacidad = useRef(new Animated.Value(1)).current;
   const subida = useRef(new Animated.Value(0)).current;
   const { moneda } = cuota;
   const atraso = !cuota.pagada && diasEntre(hoy, cuota.fechaVencimiento) < 0;
-  const estado = cuota.pagada ? "Paga" : atraso ? "Atrasada" : "Por vencer";
+  const estado = cuota.pagada
+    ? "Cobrado"
+    : proximo
+      ? "Próximo"
+      : atraso
+        ? "Atrasado"
+        : "Por cobrar";
+  const estadoCompraVenta = cuota.pagada ? "Paga" : atraso ? "Atrasada" : "Por vencer";
 
   useEffect(() => {
     if (!animar) return;
@@ -480,24 +634,54 @@ function FilaCuota({
   }, [animar, opacidad, subida]);
 
   return (
-    <Animated.View style={[estilos.item, { opacity: opacidad, transform: [{ translateY: subida }] }]}>
+    <Animated.View
+      style={[
+        estilos.item,
+        proximo && estilos.itemProximo,
+        { opacity: opacidad, transform: [{ translateY: subida }] },
+      ]}
+    >
       <View style={estilos.flex}>
-        <Text style={[tipo.negrita, estilos.itemTitulo]}>{ETIQUETA_OPERACION[cuota.tipoOperacion]} · Cuota {cuota.numero}</Text>
-        <Text style={[tipo.semi, estilos.estadoCuota, atraso && estilos.estadoAtrasada, cuota.pagada && estilos.estadoPaga]}>
-          {estado}
+        <Text style={[tipo.negrita, estilos.itemTitulo, proximo && estilos.textoProximo]}>
+          {modoAlquiler || cuota.tipoOperacion === "alquiler"
+            ? tituloMes(cuota.fechaVencimiento)
+            : `${ETIQUETA_OPERACION[cuota.tipoOperacion]} · Cuota ${cuota.numero}`}
         </Text>
-        <Text style={[tipo.texto, estilos.suave]}>{formatoFecha(cuota.fechaVencimiento)}</Text>
+        <Text
+          style={[
+            tipo.semi,
+            estilos.estadoCuota,
+            atraso && !proximo && estilos.estadoAtrasada,
+            cuota.pagada && estilos.estadoPaga,
+            proximo && estilos.textoProximo,
+          ]}
+        >
+          {modoAlquiler ? estado : estadoCompraVenta}
+        </Text>
+        <Text style={[tipo.texto, estilos.suave, proximo && estilos.textoProximo]}>
+          {formatoFecha(cuota.fechaVencimiento)}
+        </Text>
         {!cuota.pagada && cuota.montoPagado > 0 ? (
           <Text style={[tipo.semi, estilos.parcial]}>Pago parcial {formatoMoneda(cuota.montoPagado, moneda)}</Text>
         ) : null}
       </View>
       <View style={estilos.lado}>
-        <Text style={[tipo.numero, estilos.itemMonto]}>
+        <Text style={[tipo.numero, estilos.itemMonto, proximo && estilos.textoProximo]}>
           {formatoMoneda(cuota.pagada ? cuota.monto : cuota.pendiente, moneda)}
         </Text>
-        {!cuota.pagada ? (
+        {!cuota.pagada && !proximo ? (
           <Pressable onPress={onPagar}>
             <Text style={[tipo.negrita, estilos.link]}>{cuota.tipoOperacion === "compra" ? "Pagar" : "Cobrar"}</Text>
+          </Pressable>
+        ) : null}
+        {proximo && onCobrarAnticipado ? (
+          <Pressable
+            onPress={onCobrarAnticipado}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Más opciones"
+          >
+            <Ionicons name="ellipsis-horizontal" size={20} color="rgba(255,255,255,0.45)" />
           </Pressable>
         ) : null}
       </View>
@@ -564,6 +748,7 @@ const estilos = StyleSheet.create({
   lineaSeparador: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(255,255,255,0.28)" },
   lineaEtiqueta: { color: "rgba(255,255,255,0.78)", fontSize: 15, lineHeight: 20, flexShrink: 1 },
   lineaValor: { color: "#FFFFFF", fontSize: 15, lineHeight: 20, textAlign: "right" },
+  accionesAlquiler: { flexDirection: "row", gap: 20, paddingTop: 4 },
   item: {
     flexDirection: "row",
     gap: 12,
@@ -571,6 +756,8 @@ const estilos = StyleSheet.create({
     borderRadius: 16,
     padding: 12,
   },
+  itemProximo: { backgroundColor: "rgba(255,255,255,0.04)" },
+  textoProximo: { color: "rgba(255,255,255,0.45)" },
   itemTitulo: { color: "#FFFFFF", fontSize: 15, lineHeight: 20 },
   itemMonto: { color: "#FFFFFF", fontSize: 14, lineHeight: 18, textAlign: "right" },
   lado: { alignItems: "flex-end", gap: 4 },

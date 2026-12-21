@@ -134,6 +134,12 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
         monto: montoNumero,
         moneda,
         fechaVencimiento: fechaISO,
+        // Paso 2 agrega el selector; hasta entonces todo nuevo es "Solo esta vez".
+        frecuencia: existente?.frecuencia ?? ("unica" as const),
+        ...(existente?.serieId ? { serieId: existente.serieId } : {}),
+        ...(existente?.diaVencimiento != null ? { diaVencimiento: existente.diaVencimiento } : {}),
+        ...(existente?.estadoSerie ? { estadoSerie: existente.estadoSerie } : {}),
+        ...(existente?.montoActualizadoEn ? { montoActualizadoEn: existente.montoActualizadoEn } : {}),
       };
       if (existente) await actualizarImpuesto({ ...entrada, id: existente.id });
       else await agregarImpuesto(entrada);

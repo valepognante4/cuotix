@@ -28,6 +28,7 @@ export function TarjetaPropiedadInicio({
   const totales = resumen?.cuotasTotales ?? 0;
   const pagadas = resumen?.cuotasPagadas ?? 0;
   const avance = totales > 0 ? Math.min(100, Math.round((pagadas / totales) * 100)) : 0;
+  const esAlquiler = propiedad.tipoOperacion === "alquiler";
 
   return (
     <Pressable
@@ -58,7 +59,7 @@ export function TarjetaPropiedadInicio({
             ) : null}
           </View>
           <Text style={[tipo.semi, estilos.fichaOperacion]}>{ETIQUETA_OPERACION[propiedad.tipoOperacion]}</Text>
-          {totales > 0 ? (
+          {!esAlquiler && totales > 0 ? (
             <>
               <View style={estilos.barra}>
                 <View style={[estilos.barraRelleno, { width: `${avance}%` }]} />

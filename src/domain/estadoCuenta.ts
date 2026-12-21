@@ -1,8 +1,8 @@
 import { renovarAlquileres } from "./alquileres";
 import { cuotasDePropiedad, sentidoDeContrato, type CuotaOperacion } from "./contratos";
 import { esPagoDeFicha } from "./cuotas";
-import { diasEntre, esFechaISO, mismoMes } from "./fechas";
-import { numeroFinito, redondearMoneda } from "./format";
+import { diasEntre, enAgendaCorta, esFechaISO, mismoMes } from "./fechas";
+import { numeroFinito, redondearMoneda, tituloMes } from "./format";
 import {
   MONEDAS,
   type BaseDatos,
@@ -132,7 +132,7 @@ export function evaluarPropiedad(
       cuotaId: cuota.cuotaId,
       propiedadId: propiedad.id,
       tituloPropiedad: propiedad.titulo || "Sin título",
-      etiqueta: `Cuota ${cuota.numero}`,
+      etiqueta: cuota.tipoOperacion === "alquiler" ? tituloMes(cuota.fechaVencimiento) : `Cuota ${cuota.numero}`,
       fechaVencimiento: cuota.fechaVencimiento,
       monto: cuota.pendiente,
       moneda: cuota.moneda,
@@ -213,7 +213,11 @@ export function evaluarCartera(base: BaseDatos, hoy: string): Cartera {
   const resumenes = Object.values(porId);
   const atrasados = resumenes.flatMap((item) => item.atrasados).sort(porFecha);
   const porVencer = resumenes.flatMap((item) => item.porVencer).sort(porFecha);
-  const masAdelante = resumenes.flatMap((item) => item.futuros).sort(porFecha);
+  // Alquileres: la agenda pública solo llega al mes siguiente; la ventana de 12 queda en porId.
+  const masAdelante = resumenes
+    .flatMap((item) => item.futuros)
+    .filter((item) => item.tipoOperacion !== "alquiler" || enAgendaCorta(item.fechaVencimiento, hoy))
+    .sort(porFecha);
 
   return {
     hoy,

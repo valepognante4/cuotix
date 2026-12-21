@@ -108,14 +108,38 @@ interface ContratoBase {
   montoTotal: number;
 }
 
+export const ESTADOS_ALQUILER = ["activo", "pausado", "terminado"] as const;
+export type EstadoAlquiler = (typeof ESTADOS_ALQUILER)[number];
+
+/** 0 = sin ajuste. */
+export const FRECUENCIAS_AJUSTE_ALQUILER = [0, 3, 4, 6, 12] as const;
+export type FrecuenciaAjusteAlquiler = (typeof FRECUENCIAS_AJUSTE_ALQUILER)[number];
+
+export const TIPOS_AJUSTE_ALQUILER = ["icl", "porcentaje", "manual"] as const;
+export type TipoAjusteAlquiler = (typeof TIPOS_AJUSTE_ALQUILER)[number];
+
 export interface ContratoAlquiler extends ContratoBase {
   tipo: "alquiler";
   montoMensual: number;
   fechaFin?: string;
   depositoGarantia?: number;
+  /**
+   * @deprecated Preferí `frecuenciaAjuste`. Se conserva al leer fichas viejas.
+   */
   ajusteCadaMeses?: number;
   /** Día pactado (1–31), aunque un mes en particular sea más corto. */
   diaVencimiento: number;
+  /** Pausado/terminado no genera cuotas nuevas; las impagas existentes quedan. */
+  estadoAlquiler?: EstadoAlquiler;
+  /** 0 = sin ajuste. Migración: sin campo → 0. */
+  frecuenciaAjuste?: FrecuenciaAjusteAlquiler;
+  tipoAjuste?: TipoAjusteAlquiler;
+  /** Solo si tipoAjuste === "porcentaje". */
+  porcentajeAjuste?: number;
+  /** Por defecto, fecha de inicio del contrato. */
+  fechaUltimoAjuste?: string;
+  /** Calculada desde último + frecuencia. */
+  fechaProximoAjuste?: string;
 }
 
 export interface ContratoCompraventa extends ContratoBase {
@@ -138,6 +162,12 @@ export interface Cuota {
 
 export type EstadoCuota = "pendiente" | "pagada" | "vencida";
 
+export const FRECUENCIAS_IMPUESTO = ["unica", "mensual", "bimestral", "anual"] as const;
+export type FrecuenciaImpuesto = (typeof FRECUENCIAS_IMPUESTO)[number];
+
+export const ESTADOS_SERIE_IMPUESTO = ["activa", "pausada", "terminada"] as const;
+export type EstadoSerieImpuesto = (typeof ESTADOS_SERIE_IMPUESTO)[number];
+
 export interface Impuesto {
   id: string;
   propiedadId: string;
@@ -147,6 +177,22 @@ export interface Impuesto {
   moneda: Moneda;
   fechaVencimiento: string;
   pagado: boolean;
+  /** Sin frecuencia (históricos) se migran a `unica`. */
+  frecuencia: FrecuenciaImpuesto;
+  /**
+   * Agrupa ocurrencias de un recurrente. Ausente o igual al id si es `unica`.
+   * La generación y la edición "este y los próximos" usan esta clave.
+   */
+  serieId?: string;
+  /**
+   * Día original del mes (1–31) para repetir. Si el mes es más corto, se usa el último día
+   * de ese mes sin “correr” el día hacia adelante en los meses siguientes.
+   */
+  diaVencimiento?: number;
+  /** Solo recurrente. Pausada/terminada no genera ocurrencias nuevas. */
+  estadoSerie?: EstadoSerieImpuesto;
+  /** Fecha ISO en que se fijó el monto (para avisar si lleva ≥ 3 meses sin actualizar). */
+  montoActualizadoEn?: string;
 }
 
 export interface Pago {
