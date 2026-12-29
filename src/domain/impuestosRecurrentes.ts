@@ -27,6 +27,22 @@ export const ETIQUETA_FRECUENCIA: Record<FrecuenciaImpuesto, string> = {
   anual: "Anual",
 };
 
+/** Frecuencias que ofrece el alta. Bimestral solo aparece si ya estaba guardada. */
+export const FRECUENCIAS_FORMULARIO: FrecuenciaImpuesto[] = ["mensual", "anual", "unica"];
+
+export function frecuenciaAlAbrirFormulario(
+  existente?: Pick<Impuesto, "frecuencia"> | null,
+): FrecuenciaImpuesto {
+  return existente?.frecuencia ?? "mensual";
+}
+
+export function frecuenciasVisiblesEnFormulario(actual: FrecuenciaImpuesto): FrecuenciaImpuesto[] {
+  if (actual === "bimestral" && !FRECUENCIAS_FORMULARIO.includes("bimestral")) {
+    return ["mensual", "bimestral", "anual", "unica"];
+  }
+  return FRECUENCIAS_FORMULARIO;
+}
+
 export function esFrecuenciaImpuesto(valor: unknown): valor is FrecuenciaImpuesto {
   return typeof valor === "string" && (FRECUENCIAS_IMPUESTO as readonly string[]).includes(valor);
 }

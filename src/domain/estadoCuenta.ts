@@ -7,6 +7,7 @@ import {
   MONEDAS,
   type BaseDatos,
   type EstadoCuenta,
+  type Impuesto,
   type Moneda,
   type Propiedad,
   type TipoOperacion,
@@ -42,8 +43,10 @@ export interface ResumenPropiedad {
   totalEsperadoCuotas: number;
   totalPagadoCuotas: number;
   saldoCuotas: number;
-  impuestosImpagos: number;
-  saldoPendiente: number;
+  /** Impagos sumados por la moneda de cada impuesto, sin convertir. */
+  impuestosImpagos: Record<Moneda, number>;
+  /** Cuotas de la ficha en la moneda de la propiedad + impuestos impagos por moneda. */
+  saldoPendiente: Record<Moneda, number>;
   planIncompleto: boolean;
   /** precio − entrega − total del plan. El saldo operativo usa el plan de cuotas. */
   diferenciaPlan: number;
@@ -90,6 +93,167 @@ function porFecha(a: Obligacion, b: Obligacion): number {
   return a.fechaVencimiento < b.fechaVencimiento ? -1 : 1;
 }
 
+function monedaDeImpuesto(impuesto: Impuesto, propiedad: Propiedad): Moneda {
+  return impuesto.moneda === "ARS" || impuesto.moneda === "USD" ? impuesto.moneda : propiedad.moneda;
+}
+
+/** Suma impagos en la moneda de cada impuesto. No convierte ni usa la moneda de la propiedad. */
+export function sumarImpuestosImpagos(
+  impuestos: Impuesto[],
+  propiedad: Propiedad,
+): Record<Moneda, number> {
+  const totales: Record<Moneda, number> = { ARS: 0, USD: 0 };
+  for (const impuesto of impuestos) {
+    if (impuesto.pagado || impuesto.propiedadId !== propiedad.id) continue;
+    const moneda = monedaDeImpuesto(impuesto, propiedad);
+    totales[moneda] = redondearMoneda(totales[moneda] + numeroFinito(impuesto.monto));
+  }
+  return totales;
+}
+
+/** Textos listos para mostrar: una línea por moneda con monto, sin mezclar ARS y USD. */
+export function textosImpuestosImpagos(
+  totales: Record<Moneda, number>,
+  monedaSiVacio: Moneda,
+  formato: (monto: number, moneda: Moneda) => string,
+): { etiqueta: string; valor: string }[] {
+  const conMonto = MONEDAS.filter((moneda) => totales[moneda] > 0);
+  if (conMonto.length === 0) {
+    return [{ etiqueta: "Impuestos impagos", valor: formato(0, monedaSiVacio) }];
+  }
+  if (conMonto.length === 1) {
+    const moneda = conMonto[0]!;
+    return [{ etiqueta: "Impuestos impagos", valor: formato(totales[moneda], moneda) }];
+  }
+  return conMonto.map((moneda) => ({
+    etiqueta: `Impuestos impagos ${moneda}`,
+    valor: formato(totales[moneda], moneda),
+  }));
+}
+
+export interface ProximoImpuesto {
+  id: string;
+  concepto: string;
+  fechaVencimiento: string;
+  monto: number;
+  moneda: Moneda;
+}
+
+export interface ImpuestosAPagarEsteMes {
+  porMoneda: Record<Moneda, number>;
+  atrasadosPorMoneda: Record<Moneda, number>;
+  hayAtrasados: boolean;
+  hayEsteMes: boolean;
+  proximo: ProximoImpuesto | null;
+}
+
+/**
+ * Impagos que vencen este mes más los atrasados.
+ * Un anual entra solo en el mes de su vencimiento (o si ya está atrasado).
+ * Los meses futuros no se suman: si no hay nada este mes, queda el próximo.
+ */
+export function impuestosAPagarEsteMes(
+  impuestos: Impuesto[],
+  propiedad: Propiedad,
+  hoy: string,
+): ImpuestosAPagarEsteMes {
+  const porMoneda: Record<Moneda, number> = { ARS: 0, USD: 0 };
+  const atrasadosPorMoneda: Record<Moneda, number> = { ARS: 0, USD: 0 };
+  let proximo: ProximoImpuesto | null = null;
+
+  const propios = impuestos
+    .filter((item) => item.propiedadId === propiedad.id && !item.pagado && esFechaISO(item.fechaVencimiento))
+    .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento) || a.id.localeCompare(b.id));
+
+  for (const impuesto of propios) {
+    const moneda = monedaDeImpuesto(impuesto, propiedad);
+    const monto = numeroFinito(impuesto.monto);
+    const atrasado = impuesto.fechaVencimiento < hoy;
+    const esteMes = mismoMes(impuesto.fechaVencimiento, hoy);
+    if (atrasado || esteMes) {
+      porMoneda[moneda] = redondearMoneda(porMoneda[moneda] + monto);
+      if (atrasado) {
+        atrasadosPorMoneda[moneda] = redondearMoneda(atrasadosPorMoneda[moneda] + monto);
+      }
+      continue;
+    }
+    if (
+      impuesto.fechaVencimiento > hoy &&
+      (!proximo ||
+        impuesto.fechaVencimiento < proximo.fechaVencimiento ||
+        (impuesto.fechaVencimiento === proximo.fechaVencimiento && impuesto.id < proximo.id))
+    ) {
+      proximo = {
+        id: impuesto.id,
+        concepto: impuesto.concepto || "Impuesto",
+        fechaVencimiento: impuesto.fechaVencimiento,
+        monto,
+        moneda,
+      };
+    }
+  }
+
+  const hayEsteMes = MONEDAS.some((moneda) => porMoneda[moneda] > 0);
+  return {
+    porMoneda,
+    atrasadosPorMoneda,
+    hayAtrasados: MONEDAS.some((moneda) => atrasadosPorMoneda[moneda] > 0),
+    hayEsteMes,
+    proximo: hayEsteMes ? null : proximo,
+  };
+}
+
+/** Texto compacto del próximo impago, para mostrar debajo del total del mes. */
+export function textoProximoImpuesto(
+  proximo: ProximoImpuesto,
+  formato: (monto: number, moneda: Moneda) => string,
+  fecha: (iso: string) => string,
+): string {
+  return `Próximo: ${proximo.concepto} · ${fecha(proximo.fechaVencimiento)} · ${formato(proximo.monto, proximo.moneda)}`;
+}
+
+/** Líneas del detalle: este mes + atrasados, o “Nada este mes” si no hay vencimientos ahora. */
+export function textosImpuestosAPagarEsteMes(
+  resumen: ImpuestosAPagarEsteMes,
+  monedaSiVacio: Moneda,
+  formato: (monto: number, moneda: Moneda) => string,
+  fecha: (iso: string) => string,
+): { etiqueta: string; valor: string }[] {
+  if (!resumen.hayEsteMes) {
+    if (resumen.proximo) {
+      return [{ etiqueta: "Impuestos a pagar este mes", valor: "Nada este mes" }];
+    }
+    return [{ etiqueta: "Impuestos a pagar este mes", valor: formato(0, monedaSiVacio) }];
+  }
+
+  const conMonto = MONEDAS.filter((moneda) => resumen.porMoneda[moneda] > 0);
+  const lineas =
+    conMonto.length === 1
+      ? [{ etiqueta: "Impuestos a pagar este mes", valor: formato(resumen.porMoneda[conMonto[0]!], conMonto[0]!) }]
+      : conMonto.map((moneda) => ({
+          etiqueta: `Impuestos a pagar este mes ${moneda}`,
+          valor: formato(resumen.porMoneda[moneda], moneda),
+        }));
+  if (resumen.hayAtrasados) {
+    const atrasados = MONEDAS.filter((moneda) => resumen.atrasadosPorMoneda[moneda] > 0);
+    if (atrasados.length === 1) {
+      const moneda = atrasados[0]!;
+      lineas.push({
+        etiqueta: "Incluye atrasados",
+        valor: formato(resumen.atrasadosPorMoneda[moneda], moneda),
+      });
+    } else {
+      for (const moneda of atrasados) {
+        lineas.push({
+          etiqueta: `Incluye atrasados ${moneda}`,
+          valor: formato(resumen.atrasadosPorMoneda[moneda], moneda),
+        });
+      }
+    }
+  }
+  return lineas;
+}
+
 export function evaluarPropiedad(
   propiedad: Propiedad,
   datos: BaseDatos,
@@ -114,11 +278,12 @@ export function evaluarPropiedad(
         Math.max(0, numeroFinito(propiedad.precioTotal) - numeroFinito(propiedad.entregaInicial)),
       )
     : 0;
-  const impuestosImpagos = redondearMoneda(
-    impuestosPropios
-      .filter((impuesto) => !impuesto.pagado)
-      .reduce((suma, impuesto) => suma + numeroFinito(impuesto.monto), 0),
-  );
+  const impuestosImpagos = sumarImpuestosImpagos(impuestosPropios, propiedad);
+  const saldoPendiente: Record<Moneda, number> = {
+    ARS: impuestosImpagos.ARS,
+    USD: impuestosImpagos.USD,
+  };
+  saldoPendiente[propiedad.moneda] = redondearMoneda(saldoPendiente[propiedad.moneda] + saldoCuotas);
 
   const obligaciones: Array<Obligacion & { clase: "atrasado" | "por_vencer" | "futuro" }> = [];
 
@@ -154,7 +319,7 @@ export function evaluarPropiedad(
       etiqueta: impuesto.concepto || "Impuesto",
       fechaVencimiento: impuesto.fechaVencimiento,
       monto: numeroFinito(impuesto.monto),
-      moneda: impuesto.moneda ?? propiedad.moneda,
+      moneda: monedaDeImpuesto(impuesto, propiedad),
       impuestoId: impuesto.id,
       diasHastaVencimiento: dias,
       clase: claseDe(dias),
@@ -177,7 +342,7 @@ export function evaluarPropiedad(
     totalPagadoCuotas,
     saldoCuotas,
     impuestosImpagos,
-    saldoPendiente: redondearMoneda(saldoCuotas + impuestosImpagos),
+    saldoPendiente,
     planIncompleto: propiedad.esFinanciado && principales.length === 0,
     diferenciaPlan: !alquiler && principales.length > 0 ? redondearMoneda(montoFinanciado - totalEsperadoCuotas) : 0,
     atrasados,
@@ -201,9 +366,9 @@ export function evaluarCartera(base: BaseDatos, hoy: string): Cartera {
   for (const propiedad of datos.propiedades) {
     const resumen = evaluarPropiedad(propiedad, datos, hoy);
     porId[propiedad.id] = resumen;
-    saldoPorMoneda[propiedad.moneda] = redondearMoneda(
-      saldoPorMoneda[propiedad.moneda] + resumen.saldoPendiente,
-    );
+    for (const moneda of MONEDAS) {
+      saldoPorMoneda[moneda] = redondearMoneda(saldoPorMoneda[moneda] + resumen.saldoPendiente[moneda]);
+    }
     for (const cuota of resumen.cuotas) {
       if (cuota.contratoId === propiedad.contratoAlquilerId) continue;
       saldoPorMoneda[cuota.moneda] = redondearMoneda(saldoPorMoneda[cuota.moneda] + cuota.pendiente);

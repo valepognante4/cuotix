@@ -30,6 +30,7 @@ import {
 import { claveMes, diasEntre } from "../domain/fechas";
 import type { CuotaOperacion } from "../domain/contratos";
 import { alquilerDe, estadoAlquilerDe } from "../domain/alquileres";
+import { impuestosAPagarEsteMes, textoProximoImpuesto, textosImpuestosAPagarEsteMes } from "../domain/estadoCuenta";
 import { ETIQUETA_FRECUENCIA_AJUSTE, ETIQUETA_TIPO_AJUSTE } from "../domain/ajusteAlquiler";
 import { ETIQUETA_FRECUENCIA, esRecurrente } from "../domain/impuestosRecurrentes";
 import { useDatos } from "../context/DatosContext";
@@ -146,6 +147,13 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const cobrosVisibles = [...cobrosActuales, ...futurosVisibles];
   const pagosVisibles = verPagos ? pagos : pagos.slice(0, 6);
   const fotoUri = uriDeFoto(propiedad.foto);
+  const impuestosMes = impuestosAPagarEsteMes(datos.impuestos, propiedad, cartera.hoy);
+  const lineasImpuestosMes = textosImpuestosAPagarEsteMes(
+    impuestosMes,
+    propiedad.moneda,
+    formatoMoneda,
+    formatoFecha,
+  );
   const direccion = propiedad.direccion.trim();
   const avance = resumen.cuotasTotales > 0 ? Math.min(100, Math.round((resumen.cuotasPagadas / resumen.cuotasTotales) * 100)) : 0;
   const idPropiedad = propiedad.id;
@@ -346,7 +354,21 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           {propiedad.esFinanciado && resumen.cuotasTotales > 0 ? (
             <Linea etiqueta="Saldo de cuotas" valor={formatoMoneda(resumen.saldoCuotas, propiedad.moneda)} />
           ) : null}
-          <Linea etiqueta="Impuestos impagos" valor={formatoMoneda(resumen.impuestosImpagos, propiedad.moneda)} ultima />
+          <View style={estilos.impuestosMesBloque}>
+            {lineasImpuestosMes.map((linea, indice, todas) => (
+              <Linea
+                key={linea.etiqueta}
+                etiqueta={linea.etiqueta}
+                valor={linea.valor}
+                ultima={indice === todas.length - 1 && !impuestosMes.proximo}
+              />
+            ))}
+            {impuestosMes.proximo ? (
+              <Text style={[tipo.texto, estilos.proximoImpuesto]}>
+                {textoProximoImpuesto(impuestosMes.proximo, formatoMoneda, formatoFecha)}
+              </Text>
+            ) : null}
+          </View>
         </View>
 
         {propiedad.notas.trim() ? (
@@ -797,6 +819,14 @@ const estilos = StyleSheet.create({
     padding: 14,
   },
   avisoTexto: { flex: 1, color: TINTA, fontSize: 14, lineHeight: 20 },
+  impuestosMesBloque: { gap: 4 },
+  proximoImpuesto: {
+    color: "rgba(255,255,255,0.78)",
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "left",
+    paddingBottom: 2,
+  },
   linea: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 10 },
   lineaSeparador: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(255,255,255,0.28)" },
   lineaEtiqueta: { color: "rgba(255,255,255,0.78)", fontSize: 15, lineHeight: 20, flexShrink: 1 },

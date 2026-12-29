@@ -20,7 +20,13 @@ import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { esRecurrente, type AlcanceMonto } from "../domain/impuestosRecurrentes";
+import {
+  ETIQUETA_FRECUENCIA,
+  esRecurrente,
+  frecuenciaAlAbrirFormulario,
+  frecuenciasVisiblesEnFormulario,
+  type AlcanceMonto,
+} from "../domain/impuestosRecurrentes";
 import { enmascararMonto, fechaCortaAISO, fechaISOaCorta, montoACampo, parseMonto, textoPlazo } from "../domain/format";
 import { dateAISO, diaDeFechaISO, hoyISO, isoADate, sumarDias } from "../domain/fechas";
 import { useDatos } from "../context/DatosContext";
@@ -31,9 +37,6 @@ import type { RootStackParamList } from "../navigation/types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ImpuestoForm">;
 type ConceptoChip = (typeof CONCEPTOS_IMPUESTO)[number];
-
-/** Solo mensual (default) o gasto único: sin bimestral/anual para no mezclar con el ajuste de alquiler. */
-const FRECUENCIAS_UI: FrecuenciaImpuesto[] = ["mensual", "unica"];
 
 const AMBAR = "#F2B35D";
 const TINTA = "#2B211C";
@@ -109,9 +112,7 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
   const [concepto, setConcepto] = useState(existente?.concepto ?? "Municipal");
   const [moneda, setMoneda] = useState<Moneda>(existente?.moneda ?? "ARS");
   const [monto, setMonto] = useState(existente ? montoACampo(existente.monto) : "");
-  const [frecuencia, setFrecuencia] = useState<FrecuenciaImpuesto>(
-    existente?.frecuencia === "unica" ? "unica" : "mensual",
-  );
+  const [frecuencia, setFrecuencia] = useState<FrecuenciaImpuesto>(frecuenciaAlAbrirFormulario(existente));
   const [fecha, setFecha] = useState(existente ? fechaISOaCorta(existente.fechaVencimiento) : fechaISOaCorta(hoyISO()));
   const [errores, setErrores] = useState<{ concepto?: string; monto?: string; fecha?: string }>({});
   const [guardando, setGuardando] = useState(false);
@@ -122,6 +123,7 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
   const foto = uriDeFoto(propiedad?.foto);
   const simboloMoneda = moneda === "USD" ? "US$" : "$";
   const recurrente = esRecurrente({ frecuencia });
+  const frecuenciasUi = frecuenciasVisiblesEnFormulario(frecuencia);
 
   async function persistir(alcanceMonto: AlcanceMonto = "solo") {
     const siguientes: { concepto?: string; monto?: string; fecha?: string } = {};
@@ -328,7 +330,7 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
               <View style={estilos.tarjeta}>
                 <Text style={[tipo.semi, estilos.etiqueta]}>Frecuencia</Text>
                 <View style={estilos.pildoras}>
-                  {FRECUENCIAS_UI.map((valor) => {
+                  {frecuenciasUi.map((valor) => {
                     const activo = frecuencia === valor;
                     return (
                       <Pressable
@@ -339,16 +341,20 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
                         style={[estilos.pildora, activo && estilos.pildoraActiva]}
                       >
                         <Text style={[tipo.semi, estilos.pildoraTexto, activo && estilos.pildoraTextoActivo]}>
-                          {valor === "mensual" ? "Mensual" : "Solo esta vez"}
+                          {ETIQUETA_FRECUENCIA[valor]}
                         </Text>
                       </Pressable>
                     );
                   })}
                 </View>
                 <Text style={[tipo.texto, estilos.suave]}>
-                  {recurrente
-                    ? "Son los vencimientos mensuales de este impuesto. Se generan los próximos 12 meses; el día se repite y, si el mes es más corto, usa el último día."
-                    : "Gasto único: no se repite todos los meses."}
+                  {frecuencia === "anual"
+                    ? "Se repite una vez al año, el mismo día. Solo entra en el mes en que vence."
+                    : frecuencia === "bimestral"
+                      ? "Se repite cada dos meses. El día se conserva y, si el mes es más corto, usa el último día."
+                      : recurrente
+                        ? "Son los vencimientos mensuales de este impuesto. Se generan los próximos 12 meses; el día se repite y, si el mes es más corto, usa el último día."
+                        : "Gasto único: no se repite todos los meses."}
                 </Text>
 
                 <Text style={[tipo.semi, estilos.etiqueta]}>Moneda</Text>
