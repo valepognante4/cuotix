@@ -84,6 +84,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const [verCuotas, setVerCuotas] = useState(false);
   const [verProximosMeses, setVerProximosMeses] = useState(false);
   const [verPagos, setVerPagos] = useState(false);
+  const [verImpuestos, setVerImpuestos] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
   const [borrando, setBorrando] = useState(false);
   const [falloBorrado, setFalloBorrado] = useState(false);
@@ -145,7 +146,22 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const cobrosFuturos = cobrosAlquiler.filter((c) => claveMes(c.fechaVencimiento) > mesHoy && !c.pagada);
   const futurosVisibles = verProximosMeses ? cobrosFuturos : cobrosFuturos.slice(0, 2);
   const cobrosVisibles = [...cobrosActuales, ...futurosVisibles];
-  const pagosVisibles = verPagos ? pagos : pagos.slice(0, 6);
+  const pagosVisibles = verPagos ? pagos : pagos.slice(0, 3);
+  const impuestosAtrasados = impuestos
+    .filter((item) => !item.pagado && diasEntre(cartera.hoy, item.fechaVencimiento) < 0)
+    .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
+  const impuestosImpagosCercanos = impuestos
+    .filter((item) => !item.pagado && diasEntre(cartera.hoy, item.fechaVencimiento) >= 0)
+    .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
+  const impuestosCortos =
+    impuestos.length <= 3
+      ? impuestos
+      : impuestosAtrasados.length > 3
+        ? impuestosAtrasados
+        : [...impuestosAtrasados, ...impuestosImpagosCercanos].slice(0, 3);
+  const impuestosVisibles = verImpuestos ? impuestos : impuestosCortos;
+  const mostrarTodosImpuestos = impuestos.length > 3;
+  const mostrarTodosPagos = pagos.length > 3;
   const fotoUri = uriDeFoto(propiedad.foto);
   const impuestosMes = impuestosAPagarEsteMes(datos.impuestos, propiedad, cartera.hoy);
   const lineasImpuestosMes = textosImpuestosAPagarEsteMes(
@@ -476,8 +492,10 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
           <Text style={[tipo.semi, estilos.seccion]}>Impuestos</Text>
           {impuestos.length === 0 ? (
             <Text style={[tipo.texto, estilos.suave]}>Todavía no hay impuestos cargados.</Text>
+          ) : impuestosVisibles.length === 0 ? (
+            <Text style={[tipo.texto, estilos.suave]}>No hay impuestos impagos para mostrar.</Text>
           ) : (
-            impuestos.map((impuesto) => (
+            impuestosVisibles.map((impuesto) => (
               <Pressable
                 key={impuesto.id}
                 onPress={() => navigation.navigate("ImpuestoForm", { propiedadId: propiedad.id, impuestoId: impuesto.id })}
@@ -501,6 +519,13 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
               </Pressable>
             ))
           )}
+          {mostrarTodosImpuestos ? (
+            <Pressable onPress={() => setVerImpuestos((valor) => !valor)}>
+              <Text style={[tipo.negrita, estilos.link]}>
+                {verImpuestos ? "Ver menos impuestos" : "Ver todos los impuestos"}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <View style={estilos.tarjeta}>
@@ -553,9 +578,9 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
               </View>
             ))
           )}
-          {pagos.length > 6 ? (
+          {mostrarTodosPagos ? (
             <Pressable onPress={() => setVerPagos((valor) => !valor)}>
-              <Text style={[tipo.negrita, estilos.link]}>{verPagos ? "Ver menos" : "Ver todos los pagos"}</Text>
+              <Text style={[tipo.negrita, estilos.link]}>{verPagos ? "Ver menos pagos" : "Ver todos los pagos"}</Text>
             </Pressable>
           ) : null}
         </View>
