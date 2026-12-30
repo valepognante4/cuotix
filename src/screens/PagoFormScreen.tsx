@@ -29,6 +29,7 @@ import {
   montoAInput,
   parseEnteroPositivo,
   parseMonto,
+  textoAvisoPago,
   tituloMes,
 } from "../domain/format";
 import { useDatos } from "../context/DatosContext";
@@ -159,7 +160,17 @@ export function PagoFormScreen({ navigation, route }: Props) {
         medioPago: medio,
         nota: nota.trim(),
       });
-      navigation.goBack();
+      const aviso = textoAvisoPago(cobro);
+      const estado = navigation.getState();
+      const previa = estado.routes[estado.index - 1];
+      if (previa?.name === "PropiedadDetalle") {
+        navigation.navigate("PropiedadDetalle", { id: propiedad.id, aviso });
+      } else {
+        navigation.navigate("Principal", {
+          screen: "Vencimientos",
+          params: { screen: "Lista", params: { aviso } },
+        });
+      }
     } catch (error) {
       Alert.alert("No se pudo guardar", error instanceof ErrorCobro ? error.message : "Revisá los datos e intentá de nuevo.");
     } finally {

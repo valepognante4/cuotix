@@ -22,13 +22,26 @@ import {
   totalesVista,
   type CotizacionActiva,
 } from "../domain/cotizacion";
-import { resumenDelMes, saldoTotalRestante, type Obligacion } from "../domain/estadoCuenta";
+import {
+  propiedadesDeOperacion,
+  resumenDelMes,
+  saldoTotalRestante,
+  type Obligacion,
+} from "../domain/estadoCuenta";
 import { mismoMes } from "../domain/fechas";
-import { formatoMoneda, textoPlazo, tituloMes } from "../domain/format";
+import {
+  formatoMoneda,
+  mesVencimientosAlDia,
+  textoAvisoPago,
+  textoPlazo,
+  textoSinPropiedadesVencimientos,
+  tituloMes,
+} from "../domain/format";
 import { useCotizacion } from "../context/CotizacionContext";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { PantallaBase } from "../components/PantallaBase";
+import { AvisoPago } from "../components/piezas";
 import { SelectorTipoDolarSheet } from "../components/SelectorTipoDolarSheet";
 import { EtiquetaOperacion, FiltroOperacion } from "../components/Operacion";
 import { ALTO_MENU } from "../ui/recorrido";
@@ -217,7 +230,7 @@ function TarjetaMontos({
   );
 }
 
-export function VencimientosScreen({ navigation }: Props) {
+export function VencimientosScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { datos, registrarPago } = useDatos();
   const { cotizacion, ultimoError, prefs, setTipo } = useCotizacion();
@@ -225,6 +238,9 @@ export function VencimientosScreen({ navigation }: Props) {
   const [filtro, setFiltro] = useState<Filtro>("mes");
   const [operacion, setOperacion] = useState<TipoOperacion | null>(null);
   const [propiedadId, setPropiedadId] = useState<string | null>(null);
+  const [avisoPago, setAvisoPago] = useState<string | null>(null);
+  const avisoPagoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const avisoVisible = avisoPago ?? route.params?.aviso ?? null;
   const [monedaVista, setMonedaVista] = useState<Moneda>("ARS");
   const [selectorDolarAbierto, setSelectorDolarAbierto] = useState(false);
   const [reducir, setReducir] = useState(false);
@@ -260,6 +276,24 @@ export function VencimientosScreen({ navigation }: Props) {
     const reloj = setTimeout(() => setEnEntrada(false), 1100);
     return () => clearTimeout(reloj);
   }, [definido, reducir]);
+
+  useEffect(() => {
+    return () => {
+      if (avisoPagoTimer.current) clearTimeout(avisoPagoTimer.current);
+    };
+  }, []);
+
+  function mostrarAvisoPago(texto: string) {
+    if (avisoPagoTimer.current) clearTimeout(avisoPagoTimer.current);
+    setAvisoPago(texto);
+    avisoPagoTimer.current = setTimeout(() => setAvisoPago(null), 4000);
+  }
+
+  useEffect(() => {
+    if (!route.params?.aviso) return;
+    const reloj = setTimeout(() => navigation.setParams({ aviso: undefined }), 4000);
+    return () => clearTimeout(reloj);
+  }, [navigation, route.params?.aviso]);
 
   const todos = useMemo(() => {
     const crudas = [...cartera.general.atrasados, ...cartera.general.porVencer, ...cartera.general.masAdelante];
@@ -314,7 +348,15 @@ export function VencimientosScreen({ navigation }: Props) {
     todos: porPropiedad.length,
   };
 
-  const mesAlDia = delMes.length === 0;
+  const propiedadesFiltro = useMemo(
+    () => propiedadesDeOperacion(datos, operacion),
+    [datos, operacion],
+  );
+  const hayPropiedadesFiltro = propiedadId
+    ? propiedadesFiltro.some((propiedad) => propiedad.id === propiedadId)
+    : propiedadesFiltro.length > 0;
+  const sinPropiedadesFiltro = !hayPropiedadesFiltro;
+  const mesAlDia = mesVencimientosAlDia(hayPropiedadesFiltro, delMes.length, atrasadosPrevios.length);
   const filtroCartera = useMemo(
     () => ({ propiedadId, tipoOperacion: operacion }),
     [operacion, propiedadId],
@@ -452,6 +494,8 @@ export function VencimientosScreen({ navigation }: Props) {
               fechaPago: cartera.hoy,
               medioPago: "Transferencia",
               nota: "",
+            }).then(() => {
+              mostrarAvisoPago(textoAvisoPago(item.sentido === "ingreso"));
             }).catch((error) => {
               Alert.alert("No se pudo guardar", error instanceof ErrorCobro ? error.message : "Volvé a intentarlo.");
             }).finally(() => setAbierta(null));
@@ -603,7 +647,11 @@ export function VencimientosScreen({ navigation }: Props) {
         ListEmptyComponent={
           filtro === "mes" && mesAlDia ? undefined : (
             <View style={estilos.vacio}>
-              <Text style={[tipo.cartel, estilos.vacioTitulo]}>No hay vencimientos en este filtro</Text>
+              <Text style={[tipo.cartel, estilos.vacioTitulo]}>
+                {sinPropiedadesFiltro
+                  ? textoSinPropiedadesVencimientos(operacion)
+                  : "No hay vencimientos en este filtro"}
+              </Text>
             </View>
           )
         }
@@ -689,6 +737,11 @@ export function VencimientosScreen({ navigation }: Props) {
         onClose={() => setSelectorDolarAbierto(false)}
         onElegir={(tipoDolar) => void setTipo(tipoDolar)}
       />
+      {avisoVisible ? (
+        <View pointerEvents="none" style={[estilos.avisoPagoCapa, { bottom: insets.bottom + ALTO_MENU + 16 }]}>
+          <AvisoPago texto={avisoVisible} />
+        </View>
+      ) : null}
     </PantallaBase>
   );
 }
@@ -1117,6 +1170,11 @@ const estilos = StyleSheet.create({
   vacioTitulo: {
     color: "#FFFFFF",
     textAlign: "center",
+  },
+  avisoPagoCapa: {
+    position: "absolute",
+    left: composicion.margen,
+    right: composicion.margen,
   },
   mes: {
     flexDirection: "row",

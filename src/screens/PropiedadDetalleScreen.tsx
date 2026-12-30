@@ -37,6 +37,7 @@ import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
 import { PanelAjusteIcl } from "../components/PanelAjusteIcl";
+import { AvisoPago } from "../components/piezas";
 import { uriDeFoto } from "../storage/fotos";
 import { tipo } from "../theme/tema";
 import type { EstadoCuenta, Propiedad } from "../types/models";
@@ -103,6 +104,14 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
     const nuevas = [...actuales].filter((numero) => !anteriores.has(numero));
     setRecienPagadas((prev) => (prev.length === nuevas.length && prev.every((numero, indice) => numero === nuevas[indice]) ? prev : nuevas));
   }, [firmaPagadas]);
+
+  const avisoPago = route.params.aviso ?? null;
+
+  useEffect(() => {
+    if (!avisoPago) return;
+    const reloj = setTimeout(() => navigation.setParams({ aviso: undefined }), 4000);
+    return () => clearTimeout(reloj);
+  }, [avisoPago, navigation]);
 
   if (!propiedad || !resumen) {
     return (
@@ -196,7 +205,10 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
       <ScrollView
         contentInsetAdjustmentBehavior="never"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[estilos.contenido, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 108 }]}
+        contentContainerStyle={[
+          estilos.contenido,
+          { paddingTop: insets.top + 12, paddingBottom: insets.bottom + (avisoPago ? 168 : 108) },
+        ]}
       >
         <View style={estilos.barra}>
           <Pressable onPress={() => navigation.goBack()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
@@ -594,22 +606,25 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
       </ScrollView>
 
       <View style={[estilos.pie, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => navigation.navigate("ImpuestoForm", { propiedadId: propiedad.id })}
-          style={estilos.botonImpuesto}
-        >
-          <Text style={[tipo.boton, estilos.botonImpuestoTexto]}>Impuesto</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => navigation.navigate("PagoForm", { propiedadId: propiedad.id })}
-          style={estilos.botonPago}
-        >
-          <Text style={[tipo.boton, estilos.botonPagoTexto]}>
-            {propiedad.tipoOperacion === "compra" ? (alquiler ? "Pago o cobro" : "Registrar pago") : "Registrar cobro"}
-          </Text>
-        </Pressable>
+        {avisoPago ? <AvisoPago texto={avisoPago} /> : null}
+        <View style={estilos.pieBotones}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => navigation.navigate("ImpuestoForm", { propiedadId: propiedad.id })}
+            style={estilos.botonImpuesto}
+          >
+            <Text style={[tipo.boton, estilos.botonImpuestoTexto]}>Impuesto</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => navigation.navigate("PagoForm", { propiedadId: propiedad.id })}
+            style={estilos.botonPago}
+          >
+            <Text style={[tipo.boton, estilos.botonPagoTexto]}>
+              {propiedad.tipoOperacion === "compra" ? (alquiler ? "Pago o cobro" : "Registrar pago") : "Registrar cobro"}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       <DialogoEliminar
@@ -891,11 +906,14 @@ const estilos = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    flexDirection: "row",
     gap: 10,
     paddingHorizontal: 20,
     paddingTop: 12,
     backgroundColor: "rgba(16,18,20,0.92)",
+  },
+  pieBotones: {
+    flexDirection: "row",
+    gap: 10,
   },
   botonImpuesto: {
     flex: 1,

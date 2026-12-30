@@ -534,6 +534,20 @@ export function proximosVencimientos(datos: BaseDatos, hoy: string, limite = 5, 
   return items.slice(0, limite);
 }
 
+/** Propiedades del tipo, incluyendo una compra que también tiene contrato de alquiler. */
+export function propiedadesDeOperacion(
+  datos: BaseDatos,
+  operacion: TipoOperacion | null,
+): Propiedad[] {
+  if (!operacion) return datos.propiedades;
+  const conContrato = new Set(
+    datos.contratos.filter((contrato) => contrato.tipo === operacion).map((contrato) => contrato.propiedadId),
+  );
+  return datos.propiedades.filter(
+    (propiedad) => propiedad.tipoOperacion === operacion || conContrato.has(propiedad.id),
+  );
+}
+
 export function ordenarPropiedades(
   propiedades: Propiedad[],
   porId: Record<string, ResumenPropiedad>,

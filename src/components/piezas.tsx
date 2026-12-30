@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { ETIQUETA_ESTADO_CUENTA, ETIQUETA_ESTADO_PROPIEDAD } from "../domain/format";
 import { colores, coloresEstado, espacio, radio, tipo, vidrioBorde, vidrioFondo } from "../theme/tema";
 import type { EstadoCuenta, EstadoPropiedad } from "../types/models";
@@ -38,6 +39,15 @@ export function Aviso({ texto, tono = "aviso" }: { texto: string; tono?: "aviso"
   return (
     <View style={[estilos.aviso, alerta ? estilos.avisoAlerta : estilos.avisoAviso]}>
       <Text style={[tipo.texto, estilos.avisoTexto, alerta ? estilos.avisoTextoAlerta : estilos.avisoTextoAviso]}>{texto}</Text>
+    </View>
+  );
+}
+
+export function AvisoPago({ texto }: { texto: string }) {
+  return (
+    <View style={estilos.avisoPago} accessibilityLiveRegion="polite">
+      <Ionicons name="checkmark-circle" size={20} color="#2B211C" />
+      <Text style={[tipo.semi, estilos.avisoPagoTexto]}>{texto}</Text>
     </View>
   );
 }
@@ -181,6 +191,16 @@ const estilos = StyleSheet.create({
   avisoTexto: { fontSize: 14, lineHeight: 20 },
   avisoTextoAviso: { color: colores.porVencer },
   avisoTextoAlerta: { color: colores.atrasado },
+  avisoPago: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 16,
+    backgroundColor: "rgba(242,179,93,0.94)",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  avisoPagoTexto: { flex: 1, color: "#2B211C", fontSize: 14, lineHeight: 20 },
   vacioTitulo: {
     color: colores.tinta,
   },

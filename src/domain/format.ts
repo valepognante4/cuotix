@@ -213,3 +213,23 @@ export function fraseEstado(estado: EstadoCuenta, total: number, atrasadas: numb
   if (estado === "por_vencer") return "Hay vencimientos hoy o dentro de los próximos 7 días.";
   return "No hay cuotas ni impuestos vencidos sin pagar.";
 }
+
+export function textoSinPropiedadesVencimientos(operacion: TipoOperacion | null): string {
+  if (operacion === "compra") return "No hay propiedades de compra cargadas";
+  if (operacion === "venta") return "No hay propiedades de venta cargadas";
+  if (operacion === "alquiler") return "No hay propiedades de alquiler cargadas";
+  return "Todavía no cargaste propiedades";
+}
+
+export function textoAvisoPago(cobro: boolean): string {
+  return cobro ? "Cobro registrado" : "Pago registrado";
+}
+
+/** “Este mes estás al día” solo con propiedades del filtro, sin pendientes de este mes ni atrasos previos. */
+export function mesVencimientosAlDia(
+  hayPropiedades: boolean,
+  pendientesEsteMes: number,
+  atrasadosPrevios: number,
+): boolean {
+  return hayPropiedades && pendientesEsteMes === 0 && atrasadosPrevios === 0;
+}
