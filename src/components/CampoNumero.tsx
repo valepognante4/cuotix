@@ -28,11 +28,14 @@ export function CampoNumero({
   onFocus,
   onBlur,
   onEndEditing,
+  limpiar,
+  onAviso,
+  avisoSiInvalido,
+  formatearAlSalir = true,
 }: {
   valor: string;
   onChange: (valor: string) => void;
   limite: LimiteEntradaNumerica;
-  onAviso?: (aviso: string | undefined) => void;
   placeholder?: string;
   placeholderTextColor?: string;
   teclado?: KeyboardTypeOptions;
@@ -44,24 +47,38 @@ export function CampoNumero({
   onFocus?: () => void;
   onBlur?: () => void;
   onEndEditing?: () => void;
+  limpiar?: (texto: string) => string;
+  onAviso?: (aviso: string | undefined) => void;
+  avisoSiInvalido?: (texto: string) => string | undefined;
+  formatearAlSalir?: boolean;
 }) {
   const [enfocado, setEnfocado] = useState(false);
   const permitirComa = limite.maximoDecimales > 0;
   const visible = enfocado && limite.agruparMiles ? sinPuntosDeMiles(valor) : valor;
   const tecladoFinal = teclado ?? (permitirComa ? "decimal-pad" : "number-pad");
+  const soloDigitos = /^\d*$/.test(visible);
+  const maxLength = limpiar
+    ? visible.length === 0 || !soloDigitos
+      ? Math.max(24, visible.length)
+      : maxLengthNumerico(visible, limite)
+    : maxLengthNumerico(visible, limite);
 
   return (
     <TextInput
       value={visible}
       onChangeText={(texto) => {
-        onChange(limpiarEntradaNumerica(texto, permitirComa));
+        const siguiente = limpiar ? limpiar(texto) : limpiarEntradaNumerica(texto, permitirComa);
+        onChange(siguiente);
+        if (!limpiar) return;
+        if (!texto.trim()) onAviso?.(undefined);
+        else onAviso?.(avisoSiInvalido?.(siguiente) ?? (!siguiente ? "Revisá el valor pegado." : undefined));
       }}
       placeholder={placeholder}
       placeholderTextColor={placeholderTextColor}
       keyboardType={tecladoFinal}
       selectTextOnFocus={selectTextOnFocus}
       secureTextEntry={secureTextEntry}
-      maxLength={maxLengthNumerico(visible, limite)}
+      maxLength={maxLength}
       autoCorrect={false}
       cursorColor={cursorColor}
       selectionColor={selectionColor}
@@ -75,8 +92,10 @@ export function CampoNumero({
       }}
       onBlur={() => {
         setEnfocado(false);
-        const formateado = formatearNumeroAlSalir(valor, limite);
-        if (formateado !== valor) onChange(formateado);
+        if (formatearAlSalir) {
+          const formateado = formatearNumeroAlSalir(valor, limite);
+          if (formateado !== valor) onChange(formateado);
+        }
         onBlur?.();
         onEndEditing?.();
       }}

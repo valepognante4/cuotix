@@ -7,8 +7,9 @@ export const MAX_DIRECCION = 100;
 export const MAX_NOTAS = 300;
 export const MAX_CONCEPTO = 80;
 export const MAX_NOTA_PAGO = 200;
-export const MAX_TELEFONO = 20;
+export const MAX_TELEFONO = 10;
 export const MAX_DNI = 8;
+export const AYUDA_TELEFONO = "Sin 0 ni 15. Ej.: 3571 123456";
 export const MAX_PORCENTAJE = 1000;
 export const MAX_DORMITORIOS = 99;
 export const MAX_BANOS = 99;
@@ -65,12 +66,27 @@ export function filtrarTextoLibreVisible(
   return recortarSiCabe(texto, actual, maximo);
 }
 
+export function limpiarTelefono(valor: string): string {
+  const compacto = valor.replace(/[\s\-().]/g, "");
+  let digitos = compacto.replace(/\D/g, "");
+  const conPais =
+    compacto.startsWith("+54") ||
+    compacto.startsWith("0054") ||
+    (digitos.startsWith("54") && digitos.length >= 12);
+  if (conPais && digitos.startsWith("54")) digitos = digitos.slice(2);
+  return digitos;
+}
+
+export function limpiarDni(valor: string): string {
+  return valor.replace(/\D/g, "");
+}
+
 export function filtrarTelefono(valor: string): string {
-  return valor.replace(/[^\d +()-]/g, "").slice(0, MAX_TELEFONO);
+  return limpiarTelefono(valor);
 }
 
 export function filtrarDni(valor: string): string {
-  return valor.replace(/\D/g, "").slice(0, MAX_DNI);
+  return limpiarDni(valor);
 }
 
 export function filtrarEntero(valor: string, maximoDigitos: number): string {
@@ -128,17 +144,19 @@ export function errorTextoLibre(
   return undefined;
 }
 
-export function errorTelefono(valor: string): string | undefined {
+export function errorTelefono(valor: string, obligatorio = true): string | undefined {
   const limpio = valor.trim();
-  if (!/^[\d +()-]+$/.test(limpio) || limpio.replace(/\D/g, "").length < 6) {
-    return "Revisá el teléfono.";
+  if (!limpio) return obligatorio ? "Ingresá el teléfono." : undefined;
+  const digitos = limpiarTelefono(limpio);
+  if (digitos.length !== MAX_TELEFONO || digitos.startsWith("0") || digitos.startsWith("15")) {
+    return AYUDA_TELEFONO;
   }
-  if (limpio.length > MAX_TELEFONO) return `Usá hasta ${MAX_TELEFONO} caracteres.`;
   return undefined;
 }
 
-export function errorDni(valor: string): string | undefined {
-  const dni = valor.replace(/[.\s]/g, "");
+export function errorDni(valor: string, obligatorio = true): string | undefined {
+  const dni = limpiarDni(valor);
+  if (!dni) return obligatorio ? "Ingresá un DNI de 7 u 8 dígitos." : undefined;
   if (!/^\d{7,8}$/.test(dni)) return "Ingresá un DNI de 7 u 8 dígitos.";
   return undefined;
 }

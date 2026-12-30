@@ -49,6 +49,9 @@ export function CampoFicha({
   maxLength,
   filtrar,
   limiteNumero,
+  limpiarNumero,
+  avisoNumeroSiInvalido,
+  formatearNumeroAlSalir = true,
 }: {
   etiqueta: string;
   icono: Icono;
@@ -63,8 +66,12 @@ export function CampoFicha({
   maxLength?: number;
   filtrar?: (valor: string) => string;
   limiteNumero?: LimiteEntradaNumerica;
+  limpiarNumero?: (texto: string) => string;
+  avisoNumeroSiInvalido?: (texto: string) => string | undefined;
+  formatearNumeroAlSalir?: boolean;
 }) {
   const [activo, setActivo] = useState(false);
+  const [avisoNumero, setAvisoNumero] = useState<string>();
   const [, setRevision] = useState(0);
   const inputRef = useRef<TextInputInstance>(null);
 
@@ -81,13 +88,17 @@ export function CampoFicha({
   return (
     <View style={estilos.campo}>
       <Text style={[tipo.semi, estilos.etiqueta]}>{etiqueta}</Text>
-      <View style={[estilos.caja, error ? estilos.cajaError : null, activo && estilos.cajaActiva, multilinea && estilos.cajaAlta]}>
+      <View style={[estilos.caja, error || avisoNumero ? estilos.cajaError : null, activo && estilos.cajaActiva, multilinea && estilos.cajaAlta]}>
         <Ionicons name={icono} size={20} color={activo ? AMBAR : GRIS} style={estilos.icono} />
         {limiteNumero ? (
           <CampoNumero
             valor={valor}
             onChange={onChange}
             limite={limiteNumero}
+            limpiar={limpiarNumero}
+            onAviso={setAvisoNumero}
+            avisoSiInvalido={avisoNumeroSiInvalido}
+            formatearAlSalir={formatearNumeroAlSalir}
             placeholder={placeholder}
             placeholderTextColor={GRIS}
             teclado={teclado}
@@ -118,8 +129,9 @@ export function CampoFicha({
           />
         )}
       </View>
-      {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
-      {!error && ayuda ? <Text style={[tipo.texto, estilos.ayuda]}>{ayuda}</Text> : null}
+      {avisoNumero ? <Text style={[tipo.texto, estilos.error]}>{avisoNumero}</Text> : null}
+      {!avisoNumero && error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
+      {ayuda ? <Text style={[tipo.texto, estilos.ayuda]}>{ayuda}</Text> : null}
     </View>
   );
 }

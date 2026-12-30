@@ -29,7 +29,9 @@ import {
   errorNombre,
   errorTelefono,
   filtrarNombreVisible,
-  filtrarTelefono,
+  limpiarDni,
+  limpiarTelefono,
+  AYUDA_TELEFONO,
   MAX_DIA_VENCIMIENTO,
   MAX_DNI,
   MAX_NOMBRE,
@@ -52,6 +54,8 @@ export function alquilerInicial(datos: BaseDatos, propiedad?: Propiedad) {
     moneda: contrato?.moneda ?? propiedad?.moneda ?? "ARS",
     telefono: persona?.telefono ?? "",
     dni: persona?.dni ?? "",
+    telefonoOriginal: persona?.telefono ?? "",
+    dniOriginal: persona?.dni ?? "",
     mensual: monto ? montoAInput(monto) : "",
     dia: String(contrato?.diaVencimiento ?? Number((propiedad?.fechaInicio ?? inicio).slice(-2))),
     inicio: fechaISOaCorta(inicio),
@@ -67,6 +71,12 @@ export function alquilerInicial(datos: BaseDatos, propiedad?: Propiedad) {
 
 type Campos = ReturnType<typeof alquilerInicial>;
 
+const LIMITE_TELEFONO: LimiteEntradaNumerica = {
+  maximoEnteros: MAX_TELEFONO,
+  maximoDecimales: 0,
+  agruparMiles: false,
+  conservarCeros: true,
+};
 const LIMITE_DNI: LimiteEntradaNumerica = {
   maximoEnteros: MAX_DNI,
   maximoDecimales: 0,
@@ -89,8 +99,10 @@ const LIMITE_PORCENTAJE: LimiteEntradaNumerica = {
 export function validarAlquiler(campos: Campos) {
   const errores: Partial<Record<keyof Campos, string>> = {};
   const nombre = campos.nombre.trim();
-  const telefono = campos.telefono.trim();
-  const dni = campos.dni.replace(/[.\s]/g, "");
+  const telefonoSinCambio = campos.telefono === campos.telefonoOriginal;
+  const dniSinCambio = campos.dni === campos.dniOriginal;
+  const telefono = telefonoSinCambio ? campos.telefonoOriginal : limpiarTelefono(campos.telefono);
+  const dni = dniSinCambio ? campos.dniOriginal : limpiarDni(campos.dni);
   const montoMensual = parseMonto(campos.mensual);
   const diaVencimiento = parseEnteroPositivo(campos.dia, 31);
   const fechaInicio = fechaCortaAISO(campos.inicio);
@@ -189,7 +201,7 @@ export function FichaAlquiler({
         deposito: campos.deposito.trim() ? erroresTodos.deposito : undefined,
         porcentajeAjuste: campos.porcentajeAjuste.trim() ? erroresTodos.porcentajeAjuste : undefined,
       };
-  const cambiar = (clave: Exclude<keyof Campos, "moneda" | "frecuenciaAjuste" | "tipoAjuste">) => (valor: string) =>
+  const cambiar = (clave: Exclude<keyof Campos, "moneda" | "frecuenciaAjuste" | "tipoAjuste" | "telefonoOriginal" | "dniOriginal">) => (valor: string) =>
     onChange({ ...campos, [clave]: valor });
   const conAjuste = campos.frecuenciaAjuste > 0;
 
@@ -208,12 +220,15 @@ export function FichaAlquiler({
         <CampoFicha
           etiqueta="Teléfono"
           icono="call-outline"
-          teclado="phone-pad"
+          teclado="number-pad"
           valor={campos.telefono}
           onChange={cambiar("telefono")}
-          filtrar={filtrarTelefono}
+          limiteNumero={LIMITE_TELEFONO}
+          limpiarNumero={limpiarTelefono}
+          avisoNumeroSiInvalido={(texto) => errorTelefono(texto)}
+          formatearNumeroAlSalir={false}
           error={errores.telefono}
-          maxLength={MAX_TELEFONO}
+          ayuda={AYUDA_TELEFONO}
         />
         <CampoFicha
           etiqueta="DNI"
@@ -222,8 +237,10 @@ export function FichaAlquiler({
           valor={campos.dni}
           onChange={cambiar("dni")}
           limiteNumero={LIMITE_DNI}
+          limpiarNumero={limpiarDni}
+          avisoNumeroSiInvalido={(texto) => errorDni(texto)}
+          formatearNumeroAlSalir={false}
           error={errores.dni}
-          maxLength={MAX_DNI}
         />
       </TarjetaFicha>
       <TarjetaFicha titulo="Alquiler">

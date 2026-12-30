@@ -19,6 +19,8 @@ import {
   errorTextoLibre,
   errorTituloDireccion,
   filtrarDni,
+  limpiarDni,
+  limpiarTelefono,
   filtrarEntero,
   filtrarEnteroHasta,
   filtrarNombre,
@@ -55,7 +57,12 @@ assert.equal(filtrarNombre("A".repeat(90)).length, 80);
 assert.equal(errorNombre("Ana María"), undefined);
 assert.equal(errorNombre("O'Higgins"), undefined);
 assert.equal(errorNombre("Ana 2"), "Usá solo letras, espacios, apóstrofo y guion.");
-assert.equal(filtrarDni("12.345.6789"), "12345678");
+assert.equal(filtrarDni("12.345.6789"), "123456789");
+assert.equal(limpiarDni("12.345.678"), "12345678");
+assert.equal(limpiarTelefono("+54 3571 123456"), "3571123456");
+assert.equal(limpiarTelefono("3571-123456"), "3571123456");
+assert.equal(limpiarTelefono("03571 123456"), "03571123456");
+assert.equal(limpiarTelefono("+54 3571 1234567"), "35711234567");
 assert.equal(filtrarEnteroHasta("601", 600, 3), "60");
 assert.equal(filtrarEnteroHasta("32", 31, 2), "3");
 assert.equal(enmascararMontoVisible("1234567890123", "1.234.567.890.123"), "1.234.567.890.123");
@@ -121,7 +128,17 @@ assert.equal(casaOk.datos.dormitorios, 0);
 assert.ok(errorNombre("Juan 3"));
 assert.equal(errorNombre("Juan Pérez"), undefined);
 assert.equal(errorTelefono("11 4444 5555"), undefined);
+assert.equal(errorTelefono("3571123456"), undefined);
+assert.equal(errorTelefono("357112345"), "Sin 0 ni 15. Ej.: 3571 123456");
+assert.equal(errorTelefono("0357112345"), "Sin 0 ni 15. Ej.: 3571 123456");
+assert.equal(errorTelefono("1535711234"), "Sin 0 ni 15. Ej.: 3571 123456");
+assert.equal(errorTelefono(""), "Ingresá el teléfono.");
+assert.equal(errorTelefono("", false), undefined);
 assert.equal(errorDni("30111222"), undefined);
+assert.equal(errorDni("3011122"), undefined);
+assert.equal(errorDni("301112"), "Ingresá un DNI de 7 u 8 dígitos.");
+assert.equal(errorDni(""), "Ingresá un DNI de 7 u 8 dígitos.");
+assert.equal(errorDni("", false), undefined);
 assert.equal(parseEnteroPositivo("32", 31), null);
 assert.equal(parseEnteroPositivo("10", 31), 10);
 assert.equal(parseEnteroPositivo("600", 600), 600);
