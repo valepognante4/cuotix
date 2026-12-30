@@ -1,6 +1,6 @@
 import type { BaseDatos, ContratoAlquiler, Cuota, FrecuenciaAjusteAlquiler } from "../types/models";
 import { FRECUENCIAS_AJUSTE_ALQUILER } from "../types/models";
-import { esFechaISO, sumarMeses, vencimientoConDiaOriginal } from "./fechas";
+import { claveMes, esFechaISO, sumarMeses, vencimientoConDiaOriginal } from "./fechas";
 import { redondearMoneda } from "./format";
 
 export const ETIQUETA_FRECUENCIA_AJUSTE: Record<FrecuenciaAjusteAlquiler, string> = {
@@ -144,13 +144,52 @@ export function calcularAjustePorcentaje(montoActual: number, porcentaje: number
   return redondearMoneda(montoActual * (1 + porcentaje / 100));
 }
 
+export type AjustePendiente = {
+  contrato: ContratoAlquiler;
+  fechaUltimo: string;
+  fechaAjuste: string;
+  periodos: number;
+};
+
+/** Contrato activo con ajuste cuya fecha ya llegó o está vencida. */
+export function ajustePendienteDe(contrato: ContratoAlquiler, hoy: string): AjustePendiente | null {
+  const frecuencia = contrato.frecuenciaAjuste ?? 0;
+  if (!(frecuencia > 0) || (contrato.estadoAlquiler ?? "activo") !== "activo") return null;
+  if (!esFechaISO(hoy)) return null;
+  const fechaUltimo = contrato.fechaUltimoAjuste ?? contrato.fechaInicio;
+  const fechaAjuste =
+    contrato.fechaProximoAjuste ??
+    proximaFechaAjuste(fechaUltimo, frecuencia, contrato.diaVencimiento);
+  if (!fechaAjuste || !esFechaISO(fechaAjuste) || fechaAjuste > hoy) return null;
+  return {
+    contrato,
+    fechaUltimo,
+    fechaAjuste,
+    periodos: periodosAjusteAcumulados(fechaAjuste, hoy, frecuencia),
+  };
+}
+
+export function ajustesPendientes(datos: BaseDatos, hoy: string): AjustePendiente[] {
+  return datos.contratos
+    .filter((item): item is ContratoAlquiler => item.tipo === "alquiler")
+    .map((contrato) => ajustePendienteDe(contrato, hoy))
+    .filter((item): item is AjustePendiente => item != null)
+    .sort((a, b) => a.fechaAjuste.localeCompare(b.fechaAjuste) || a.contrato.id.localeCompare(b.contrato.id));
+}
+
+export function montoAjustePorcentajeDe(contrato: ContratoAlquiler): number | null {
+  if (contrato.tipoAjuste !== "porcentaje" || contrato.porcentajeAjuste == null) return null;
+  return calcularAjustePorcentaje(contrato.montoMensual, contrato.porcentajeAjuste);
+}
+
 function cuotaCobrada(cuota: Cuota, pagosPorCuota: Set<string>): boolean {
   return pagosPorCuota.has(cuota.id);
 }
 
 /**
- * Aplica un nuevo monto desde `fechaAjuste` a cuotas aún no cobradas y no vencidas.
- * Actualiza montoMensual, último y próximo ajuste. No toca cobradas ni vencidas.
+ * Aplica un nuevo monto desde el mes de `fechaAjuste` a cuotas sin cobro registrado.
+ * No cambia meses anteriores ni cuotas con cobro, tampoco las cobradas por adelantado.
+ * Actualiza montoMensual, último y próximo ajuste.
  */
 export function aplicarAjusteAlquiler(
   datos: BaseDatos,
@@ -172,11 +211,11 @@ export function aplicarAjusteAlquiler(
   const cobradas = new Set(
     datos.pagos.filter((p) => p.tipo === "cuota" && p.cuotaId).map((p) => p.cuotaId!),
   );
+  const mesAjuste = claveMes(entrada.fechaAjuste);
   const cuotas = datos.cuotas.map((cuota) => {
     if (cuota.contratoId !== contrato.id) return cuota;
     if (cuotaCobrada(cuota, cobradas)) return cuota;
-    if (cuota.fechaVencimiento < entrada.hoy) return cuota;
-    if (cuota.fechaVencimiento < entrada.fechaAjuste) return cuota;
+    if (claveMes(cuota.fechaVencimiento) < mesAjuste) return cuota;
     return { ...cuota, monto };
   });
 

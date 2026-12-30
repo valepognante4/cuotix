@@ -33,6 +33,7 @@ import {
 import type { ResumenPropiedad } from "../domain/estadoCuenta";
 import { SelectorTipoDolarSheet } from "../components/SelectorTipoDolarSheet";
 import { Aviso } from "../components/piezas";
+import { AvisosAjusteAlquiler } from "../components/AvisosAjusteAlquiler";
 import { uriDeFoto } from "../storage/fotos";
 import { composicion, tipo } from "../theme/tema";
 import { ALTO_MENU, useRecorrido } from "../ui/recorrido";
@@ -229,6 +230,11 @@ export function ResumenScreen({ navigation }: Props) {
           </Seccion>
           <View style={estilos.cuerpo}>
             {errorCarga ? <Aviso tono="alerta" texto={errorCarga} /> : null}
+            <AvisosAjusteAlquiler
+              datos={datos}
+              hoy={cartera.hoy}
+              onAbrir={(propiedadId) => navigation.navigate("PropiedadDetalle", { id: propiedadId })}
+            />
 
             <Seccion indice={1} preparado={preparado} reducir={reducir}>
               <View style={estilos.tarjeta}>

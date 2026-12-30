@@ -31,12 +31,12 @@ import { claveMes, diasEntre } from "../domain/fechas";
 import type { CuotaOperacion } from "../domain/contratos";
 import { alquilerDe, estadoAlquilerDe } from "../domain/alquileres";
 import { impuestosAPagarEsteMes, textoProximoImpuesto, textosImpuestosAPagarEsteMes } from "../domain/estadoCuenta";
-import { ETIQUETA_FRECUENCIA_AJUSTE, ETIQUETA_TIPO_AJUSTE } from "../domain/ajusteAlquiler";
+import { ajustePendienteDe, ETIQUETA_FRECUENCIA_AJUSTE, ETIQUETA_TIPO_AJUSTE } from "../domain/ajusteAlquiler";
 import { ETIQUETA_FRECUENCIA, esRecurrente } from "../domain/impuestosRecurrentes";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
-import { PanelAjusteIcl } from "../components/PanelAjusteIcl";
+import { PanelAjusteAlquiler } from "../components/PanelAjusteAlquiler";
 import { uriDeFoto } from "../storage/fotos";
 import { tipo } from "../theme/tema";
 import type { EstadoCuenta, Propiedad } from "../types/models";
@@ -78,7 +78,6 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
   const cartera = useCartera();
   const insets = useSafeAreaInsets();
   const { reducir, definido } = useReducir();
-  const [panelIcl, setPanelIcl] = useState(false);
   const propiedad = datos.propiedades.find((item) => item.id === route.params.id);
   const resumen = propiedad ? cartera.porId[propiedad.id] : undefined;
   const [verCuotas, setVerCuotas] = useState(false);
@@ -290,31 +289,22 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
               }
               ultima
             />
-            {(alquiler.frecuenciaAjuste ?? 0) > 0 &&
-            (alquiler.tipoAjuste === "icl" || alquiler.tipoAjuste == null) &&
-            estadoAlquilerDe(alquiler) === "activo" ? (
-              panelIcl ? (
-                <PanelAjusteIcl
-                  contrato={alquiler}
-                  onCerrar={() => setPanelIcl(false)}
-                  onAplicar={async ({ nuevoMonto, fechaAjuste }) => {
-                    await aplicarAjuste({
-                      contratoId: alquiler.id,
-                      nuevoMonto,
-                      fechaAjuste,
-                      frecuenciaAjuste: alquiler.frecuenciaAjuste,
-                    });
-                    Alert.alert(
-                      "Ajuste aplicado",
-                      "Se actualizó el monto de las cuotas pendientes. Las cobradas y las vencidas no se tocaron.",
-                    );
-                  }}
-                />
-              ) : (
-                <Pressable onPress={() => setPanelIcl(true)} style={estilos.accionesAlquiler}>
-                  <Text style={[tipo.negrita, estilos.link]}>Calcular ajuste ICL</Text>
-                </Pressable>
-              )
+            {ajustePendienteDe(alquiler, cartera.hoy) ? (
+              <PanelAjusteAlquiler
+                contrato={alquiler}
+                onAplicar={async ({ nuevoMonto, fechaAjuste }) => {
+                  await aplicarAjuste({
+                    contratoId: alquiler.id,
+                    nuevoMonto,
+                    fechaAjuste,
+                    frecuenciaAjuste: alquiler.frecuenciaAjuste,
+                  });
+                  Alert.alert(
+                    "Ajuste aplicado",
+                    "El nuevo monto rige desde el mes del ajuste. Los meses anteriores y los cobros ya registrados, incluidos los adelantados, no se tocaron.",
+                  );
+                }}
+              />
             ) : null}
             {estadoAlquilerDe(alquiler) === "activo" ? (
               <View style={estilos.accionesAlquiler}>

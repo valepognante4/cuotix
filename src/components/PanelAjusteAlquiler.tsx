@@ -1,9 +1,12 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ContratoAlquiler } from "../types/models";
 import {
+  ajustePendienteDe,
   calcularAjusteIcl,
   calcularAjusteIclManual,
+  ETIQUETA_FRECUENCIA_AJUSTE,
+  montoAjustePorcentajeDe,
   type ResultadoAjusteIcl,
 } from "../domain/ajusteAlquiler";
 import { hoyISO } from "../domain/fechas";
@@ -26,18 +29,16 @@ const TINTA = "#2B211C";
 type Props = {
   contrato: ContratoAlquiler;
   onAplicar: (entrada: { nuevoMonto: number; fechaAjuste: string }) => Promise<void>;
-  onCerrar: () => void;
+  onCerrar?: () => void;
 };
 
-export function PanelAjusteIcl({ contrato, onAplicar, onCerrar }: Props) {
+export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
   const hoy = hoyISO();
-  const fechaUltimo = contrato.fechaUltimoAjuste ?? contrato.fechaInicio;
-  const fechaAjuste =
-    contrato.fechaProximoAjuste && contrato.fechaProximoAjuste <= hoy
-      ? contrato.fechaProximoAjuste
-      : contrato.fechaProximoAjuste && contrato.fechaProximoAjuste > hoy
-        ? contrato.fechaProximoAjuste
-        : hoy;
+  const pendiente = ajustePendienteDe(contrato, hoy);
+  const fechaUltimo = pendiente?.fechaUltimo ?? contrato.fechaUltimoAjuste ?? contrato.fechaInicio;
+  const fechaAjuste = pendiente?.fechaAjuste ?? contrato.fechaProximoAjuste ?? hoy;
+  const esPorcentaje = contrato.tipoAjuste === "porcentaje";
+  const frecuencia = ETIQUETA_FRECUENCIA_AJUSTE[contrato.frecuenciaAjuste ?? 0];
 
   const [cargando, setCargando] = useState(false);
   const [avisoRed, setAvisoRed] = useState<string | null>(null);
@@ -63,18 +64,19 @@ export function PanelAjusteIcl({ contrato, onAplicar, onCerrar }: Props) {
     setErrorCalculo(null);
     setAvisoRed(null);
     try {
-      const consulta = await consultarSerieIcl(fechaUltimo, fechaAjuste > hoy ? fechaAjuste : hoy);
+      const consulta = await consultarSerieIcl(fechaUltimo, fechaAjuste);
       if (consulta.ok || consulta.cubreRango) {
         const calc = calcularAjusteIcl({
           montoActual: contrato.montoMensual,
           fechaUltimoAjuste: fechaUltimo,
-          fechaAjuste: fechaAjuste > hoy ? hoy : fechaAjuste,
+          fechaAjuste,
           serieIcl: consulta.serie,
         });
         if ("error" in calc) {
           setModoManual(true);
-          setErrorCalculo(calc.error);
+          setErrorCalculo(`${calc.error} Cargá los índices a mano. No se inventa un monto.`);
           setResultado(null);
+          setMontoCampo("");
           setAvisoRed(consulta.ok ? null : consulta.error);
           return;
         }
@@ -84,12 +86,28 @@ export function PanelAjusteIcl({ contrato, onAplicar, onCerrar }: Props) {
       }
       setModoManual(true);
       setResultado(null);
+      setMontoCampo("");
       setAvisoRed(consulta.error);
-      setErrorCalculo("No hay ICL en caché para ese rango. Cargá los índices a mano.");
+      setErrorCalculo("Falta el ICL de ese período. Cargá los índices a mano. No se inventa un monto.");
     } finally {
       setCargando(false);
     }
-  }, [aplicarResultado, contrato.montoMensual, fechaAjuste, fechaUltimo, hoy]);
+  }, [aplicarResultado, contrato.montoMensual, fechaAjuste, fechaUltimo]);
+
+  useEffect(() => {
+    if (esPorcentaje) {
+      const nuevo = montoAjustePorcentajeDe(contrato);
+      if (nuevo == null) {
+        setErrorCalculo("Falta el porcentaje de aumento. No se inventa un monto.");
+        setMontoCampo("");
+        return;
+      }
+      setErrorCalculo(null);
+      setMontoCampo(montoAInput(nuevo));
+      return;
+    }
+    void consultar();
+  }, [consultar, contrato, esPorcentaje]);
 
   const recalcularManual = useCallback(() => {
     const iclAnterior = parseMonto(iclAnteriorCampo);
@@ -124,55 +142,79 @@ export function PanelAjusteIcl({ contrato, onAplicar, onCerrar }: Props) {
   const confirmar = useCallback(async () => {
     const nuevoMonto = parseMonto(montoCampo);
     if (nuevoMonto == null || !(nuevoMonto > 0)) {
-      setErrorCalculo("Revisá el monto sugerido antes de aplicar.");
+      setErrorCalculo("Revisá el monto antes de confirmar.");
       return;
     }
     setAplicando(true);
     try {
-      await onAplicar({
-        nuevoMonto,
-        fechaAjuste: fechaAjuste > hoy ? hoy : fechaAjuste,
-      });
-      onCerrar();
+      await onAplicar({ nuevoMonto, fechaAjuste });
+      onCerrar?.();
     } finally {
       setAplicando(false);
     }
-  }, [fechaAjuste, hoy, montoCampo, onAplicar, onCerrar]);
+  }, [fechaAjuste, montoCampo, onAplicar, onCerrar]);
 
   const coef =
     resultado != null ? coeficienteIcl(resultado.iclAnterior.valor, resultado.iclNuevo.valor) : null;
-  const pct = coef != null ? porcentajeDesdeCoeficiente(coef) : null;
+  const pctIcl = coef != null ? porcentajeDesdeCoeficiente(coef) : null;
+  const nuevoPorcentaje = esPorcentaje ? montoAjustePorcentajeDe(contrato) : null;
+  const puedeConfirmar = parseMonto(montoCampo) != null && (parseMonto(montoCampo) ?? 0) > 0;
 
   return (
     <View style={estilos.panel}>
-      <Text style={[tipo.semi, estilos.titulo]}>Ajuste por ICL</Text>
+      <Text style={[tipo.semi, estilos.titulo]}>
+        {pendiente ? "Ajuste de alquiler pendiente" : "Ajuste de alquiler"}
+      </Text>
       <Text style={[tipo.texto, estilos.detalle]}>
-        Del {formatoFecha(fechaUltimo)} al {formatoFecha(fechaAjuste > hoy ? hoy : fechaAjuste)}. No
-        modifica cuotas ya cobradas ni vencidas.
+        {frecuencia} · del {formatoFecha(fechaUltimo)} al {formatoFecha(fechaAjuste)}.
+      </Text>
+      <Text style={[tipo.texto, estilos.detalle]}>
+        Monto actual: {formatoMoneda(contrato.montoMensual, contrato.moneda)}
+      </Text>
+      {esPorcentaje && contrato.porcentajeAjuste != null ? (
+        <Text style={[tipo.texto, estilos.detalle]}>
+          Porcentaje fijo: {String(contrato.porcentajeAjuste).replace(".", ",")} %
+        </Text>
+      ) : null}
+      {nuevoPorcentaje != null ? (
+        <Text style={[tipo.texto, estilos.detalle]}>
+          Monto nuevo: {formatoMoneda(nuevoPorcentaje, contrato.moneda)}
+        </Text>
+      ) : null}
+      {resultado ? (
+        <Text style={[tipo.texto, estilos.detalle]}>
+          Monto nuevo: {formatoMoneda(resultado.montoSugerido, contrato.moneda)}
+        </Text>
+      ) : null}
+      <Text style={[tipo.texto, estilos.detalle]}>
+        Al confirmar, el nuevo monto rige desde el mes del ajuste. Los meses anteriores y los cobros
+        ya registrados, incluidos los adelantados, no cambian.
       </Text>
 
-      <View style={estilos.acciones}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={cargando}
-          onPress={() => void consultar()}
-          style={[estilos.boton, cargando && estilos.botonOff]}
-        >
-          {cargando ? (
-            <ActivityIndicator color={TINTA} />
-          ) : (
-            <Text style={[tipo.boton, estilos.botonTexto]}>Consultar ICL</Text>
-          )}
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => setModoManual(true)}>
-          <Text style={[tipo.negrita, estilos.link]}>Cargar a mano</Text>
-        </Pressable>
-      </View>
+      {!esPorcentaje ? (
+        <View style={estilos.acciones}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={cargando}
+            onPress={() => void consultar()}
+            style={[estilos.boton, cargando && estilos.botonOff]}
+          >
+            {cargando ? (
+              <ActivityIndicator color={TINTA} />
+            ) : (
+              <Text style={[tipo.boton, estilos.botonTexto]}>Consultar ICL</Text>
+            )}
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => setModoManual(true)}>
+            <Text style={[tipo.negrita, estilos.link]}>Cargar a mano</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {avisoRed ? <Text style={[tipo.texto, estilos.aviso]}>{avisoRed}</Text> : null}
       {errorCalculo ? <Text style={[tipo.texto, estilos.error]}>{errorCalculo}</Text> : null}
 
-      {modoManual || resultado ? (
+      {!esPorcentaje && (modoManual || resultado) ? (
         <>
           <CampoFicha
             etiqueta="ICL del último ajuste"
@@ -208,13 +250,12 @@ export function PanelAjusteIcl({ contrato, onAplicar, onCerrar }: Props) {
         </>
       ) : null}
 
-      {resultado ? (
+      {puedeConfirmar ? (
         <View style={estilos.resumen}>
-          <Text style={[tipo.texto, estilos.detalle]}>
-            Monto actual: {formatoMoneda(contrato.montoMensual, contrato.moneda)}
-          </Text>
-          {pct != null ? (
-            <Text style={[tipo.texto, estilos.detalle]}>Variación ICL: {pct.toFixed(2).replace(".", ",")} %</Text>
+          {pctIcl != null ? (
+            <Text style={[tipo.texto, estilos.detalle]}>
+              Variación ICL: {pctIcl.toFixed(2).replace(".", ",")} %
+            </Text>
           ) : null}
           <CampoFicha
             etiqueta="Nuevo monto mensual"
@@ -223,7 +264,7 @@ export function PanelAjusteIcl({ contrato, onAplicar, onCerrar }: Props) {
             valor={montoCampo}
             onChange={(v) => setMontoCampo(enmascararMonto(v))}
             selectTextOnFocus
-            ayuda="Podés editarlo antes de aplicar."
+            ayuda="Podés editarlo antes de confirmar."
           />
           <Pressable
             accessibilityRole="button"
@@ -234,15 +275,17 @@ export function PanelAjusteIcl({ contrato, onAplicar, onCerrar }: Props) {
             {aplicando ? (
               <ActivityIndicator color={TINTA} />
             ) : (
-              <Text style={[tipo.boton, estilos.botonTexto]}>Aplicar ajuste</Text>
+              <Text style={[tipo.boton, estilos.botonTexto]}>Confirmar ajuste</Text>
             )}
           </Pressable>
         </View>
       ) : null}
 
-      <Pressable accessibilityRole="button" onPress={onCerrar}>
-        <Text style={[tipo.texto, estilos.cerrar]}>Cerrar</Text>
-      </Pressable>
+      {onCerrar ? (
+        <Pressable accessibilityRole="button" onPress={onCerrar}>
+          <Text style={[tipo.texto, estilos.cerrar]}>Cerrar</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

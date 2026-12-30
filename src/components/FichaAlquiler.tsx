@@ -47,6 +47,8 @@ export function alquilerInicial(datos: BaseDatos, propiedad?: Propiedad) {
     frecuenciaAjuste,
     tipoAjuste: (contrato?.tipoAjuste ?? "icl") as TipoAjusteAlquiler,
     porcentajeAjuste: contrato?.porcentajeAjuste != null ? montoACampo(contrato.porcentajeAjuste) : "",
+    fechaUltimoAjuste: contrato?.fechaUltimoAjuste ?? inicio,
+    inicioOriginal: fechaISOaCorta(inicio),
   };
 }
 
@@ -80,7 +82,11 @@ export function validarAlquiler(campos: Campos) {
   if (depositoGarantia === null) errores.deposito = "Ingresá un depósito válido.";
 
   const tipoAjuste = conAjuste ? campos.tipoAjuste : undefined;
-  const fechaUltimoAjuste = fechaInicio ?? undefined;
+  const inicioCambio = Boolean(fechaInicio && campos.inicio !== campos.inicioOriginal);
+  const fechaUltimoAjuste =
+    fechaInicio && !inicioCambio && campos.fechaUltimoAjuste
+      ? campos.fechaUltimoAjuste
+      : fechaInicio ?? undefined;
   const fechaProximoAjuste =
     conAjuste && fechaUltimoAjuste
       ? proximaFechaAjuste(fechaUltimoAjuste, frecuenciaAjuste, diaVencimiento ?? undefined) ?? undefined
@@ -234,12 +240,12 @@ export function FichaAlquiler({
                 error={errores.porcentajeAjuste}
                 placeholder="0"
                 selectTextOnFocus
-                ayuda="Ej.: 10 para un 10 %. El recordatorio y la confirmación llegan después."
+                ayuda="Ej.: 10 para un 10 %. Cuando llegue la fecha, Inicio y el detalle piden confirmar el nuevo monto."
               />
             ) : (
               <Text style={[tipo.texto, estilos.ayuda]}>
-                En el detalle de la propiedad podés consultar el ICL del BCRA o cargarlo a mano para
-                calcular el nuevo monto. No se tocan cuotas ya cobradas.
+                Cuando llegue la fecha, Inicio y el detalle muestran el ajuste. Si falta el ICL, se
+                puede cargar a mano. No se tocan meses anteriores ni cobros ya registrados.
               </Text>
             )}
           </>
