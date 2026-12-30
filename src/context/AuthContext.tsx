@@ -33,6 +33,8 @@ type AuthContextValue = {
   cambiarClave: (actual: string, nueva: string) => Promise<boolean>;
   bloquear: () => void;
   borrarAcceso: () => Promise<void>;
+  iniciarSelectorExterno: () => void;
+  terminarSelectorExterno: () => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -47,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const autenticando = useRef(false);
   const vinoDeBackground = useRef(false);
   const ignorarHasta = useRef(0);
+  const selectorExterno = useRef(false);
 
   useEffect(() => {
     let vivo = true;
@@ -69,12 +72,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const sub = AppState.addEventListener("change", (estado: AppStateStatus) => {
       if (estado === "background" && !autenticando.current && Date.now() > ignorarHasta.current) {
-        vinoDeBackground.current = true;
+        if (!selectorExterno.current) vinoDeBackground.current = true;
       }
-      if (estado === "active" && vinoDeBackground.current && !autenticando.current) {
-        vinoDeBackground.current = false;
-        if (Date.now() < ignorarHasta.current) return;
-        setDesbloqueado(false);
+      if (estado === "active") {
+        if (selectorExterno.current) {
+          vinoDeBackground.current = false;
+          return;
+        }
+        if (vinoDeBackground.current && !autenticando.current) {
+          vinoDeBackground.current = false;
+          if (Date.now() < ignorarHasta.current) return;
+          setDesbloqueado(false);
+        }
       }
     });
     return () => sub.remove();
@@ -130,6 +139,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const bloquear = useCallback(() => setDesbloqueado(false), []);
 
+  const iniciarSelectorExterno = useCallback(() => {
+    selectorExterno.current = true;
+  }, []);
+
+  const terminarSelectorExterno = useCallback(() => {
+    selectorExterno.current = false;
+    ignorarHasta.current = Date.now() + 1500;
+  }, []);
+
   const borrarAcceso = useCallback(async () => {
     await borrarSecreto();
     setClaveConfigurada(false);
@@ -154,6 +172,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cambiarClave,
       bloquear,
       borrarAcceso,
+      iniciarSelectorExterno,
+      terminarSelectorExterno,
     }),
     [
       listo,
@@ -170,6 +190,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cambiarClave,
       bloquear,
       borrarAcceso,
+      iniciarSelectorExterno,
+      terminarSelectorExterno,
     ],
   );
 

@@ -41,6 +41,7 @@ import {
   parseMonto,
   parseMontoOCero,
 } from "../domain/format";
+import { useAuth } from "../context/AuthContext";
 import { useDatos } from "../context/DatosContext";
 import {
   CampoFechaFicha,
@@ -192,6 +193,7 @@ function formularioInicial(propiedad?: Propiedad, contraparte = ""): Formulario 
 
 export function PropiedadFormScreen({ navigation, route }: Props) {
   const { datos, guardarPropiedad, eliminarPropiedad } = useDatos();
+  const auth = useAuth();
   const id = route.params?.id;
   const existente = id ? datos.propiedades.find((item) => item.id === id) : undefined;
   const [form, setForm] = useState<Formulario>(() =>
@@ -223,6 +225,7 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
   }
 
   async function elegirFoto(origen: "camara" | "galeria") {
+    auth.iniciarSelectorExterno();
     try {
       const permiso =
         origen === "camara"
@@ -249,6 +252,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
         "Foto",
         "No se pudo abrir la cámara o la galería. Lo que ya cargaste sigue en el formulario.",
       );
+    } finally {
+      auth.terminarSelectorExterno();
     }
   }
 
