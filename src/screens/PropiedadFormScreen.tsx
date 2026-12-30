@@ -55,10 +55,11 @@ import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
 import { copiarFoto, borrarFoto, esFotoGuardada, uriDeFoto } from "../storage/fotos";
 import { espacio, radio, tipo } from "../theme/tema";
 import {
-  ESTADOS_PROPIEDAD,
+  ESTADOS_FICHA_COMPRA_VENTA,
   MONEDAS,
   TIPOS_INMUEBLE,
   TIPOS_OPERACION,
+  esEstadoFichaCompraVenta,
   type Propiedad,
   type TipoInmueble,
 } from "../types/models";
@@ -292,6 +293,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
         },
       });
       return;
+    }
+    if (!esEstadoFichaCompraVenta(form.estadoPropiedad)) {
+      siguientes.estadoPropiedad = "Elegí En financiación, Cancelada o Escrituración pendiente.";
     }
     const precio = parseMonto(form.precio);
     if (precio == null || precio <= 0) siguientes.precio = "Ingresá el precio.";
@@ -534,9 +538,15 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
             />
             <ChipsFicha
               etiqueta="Estado"
-              valor={form.estadoPropiedad}
-              opciones={ESTADOS_PROPIEDAD.map((valor) => ({ valor, etiqueta: ETIQUETA_ESTADO_PROPIEDAD[valor] }))}
+              valor={esEstadoFichaCompraVenta(form.estadoPropiedad) ? form.estadoPropiedad : undefined}
+              opciones={ESTADOS_FICHA_COMPRA_VENTA.map((valor) => ({ valor, etiqueta: ETIQUETA_ESTADO_PROPIEDAD[valor] }))}
               onChange={(valor) => setCampo("estadoPropiedad", valor)}
+              error={errores.estadoPropiedad}
+              ayuda={
+                !esEstadoFichaCompraVenta(form.estadoPropiedad)
+                  ? `Esta propiedad tiene el estado ${ETIQUETA_ESTADO_PROPIEDAD[form.estadoPropiedad]}. Elegí otro para guardarla.`
+                  : undefined
+              }
             />
             </> : null}
             <CampoFicha

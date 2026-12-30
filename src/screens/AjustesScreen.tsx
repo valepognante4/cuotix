@@ -362,7 +362,7 @@ export function AjustesScreen() {
               <EstadoPunto color={AMBAR} titulo="Por vencer" texto="Hay alguno que vence hoy o dentro de los próximos 7 días." />
               <EstadoPunto color={ROJO} titulo="Atrasado" texto="Hay alguno con vencimiento anterior a hoy y sin pagar." />
               <Text style={[tipo.texto, estilos.ayuda]}>
-                El estado de la propiedad (en financiación, en venta, alquilada) es independiente del estado de cuenta.
+                El estado de la propiedad (en financiación, cancelada, escrituración pendiente) es independiente del estado de cuenta.
               </Text>
             </View>
           ) : null}

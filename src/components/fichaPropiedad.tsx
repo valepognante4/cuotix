@@ -161,11 +161,15 @@ export function ChipsFicha<T extends string>({
   valor,
   opciones,
   onChange,
+  error,
+  ayuda,
 }: {
   etiqueta: string;
   valor?: T;
   opciones: { valor: T; etiqueta: string }[];
   onChange: (valor: T) => void;
+  error?: string;
+  ayuda?: string;
 }) {
   return (
     <View style={estilos.campo}>
@@ -186,6 +190,8 @@ export function ChipsFicha<T extends string>({
           );
         })}
       </View>
+      {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
+      {!error && ayuda ? <Text style={[tipo.texto, estilos.ayuda]}>{ayuda}</Text> : null}
     </View>
   );
 }

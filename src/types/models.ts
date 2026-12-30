@@ -10,7 +10,7 @@ export const ESTADOS_COMERCIALES = [
 ] as const;
 export type EstadoComercial = (typeof ESTADOS_COMERCIALES)[number];
 
-/** Opciones del formulario anterior. No se reclasifican las fichas históricas. */
+/** Estados que siguen leyéndose en fichas ya guardadas. No se reclasifican. */
 export const ESTADOS_PROPIEDAD = [
   "en_financiacion",
   "cancelada",
@@ -19,6 +19,18 @@ export const ESTADOS_PROPIEDAD = [
   "escrituracion_pendiente",
 ] as const;
 export type EstadoPropiedad = EstadoComercial | (typeof ESTADOS_PROPIEDAD)[number];
+
+/** Estados del formulario de compra y venta. */
+export const ESTADOS_FICHA_COMPRA_VENTA = [
+  "en_financiacion",
+  "cancelada",
+  "escrituracion_pendiente",
+] as const;
+export type EstadoFichaCompraVenta = (typeof ESTADOS_FICHA_COMPRA_VENTA)[number];
+
+export function esEstadoFichaCompraVenta(valor: string): valor is EstadoFichaCompraVenta {
+  return (ESTADOS_FICHA_COMPRA_VENTA as readonly string[]).includes(valor);
+}
 
 export const MONEDAS = ["ARS", "USD"] as const;
 export type Moneda = (typeof MONEDAS)[number];
