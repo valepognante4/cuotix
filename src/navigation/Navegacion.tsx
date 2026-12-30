@@ -1,10 +1,16 @@
-import type { ComponentProps } from "react";
-import { CommonActions, NavigationContainer, DefaultTheme } from "@react-navigation/native";
+import { useEffect, useRef, type ComponentProps } from "react";
+import {
+  CommonActions,
+  NavigationContainer,
+  DefaultTheme,
+  useNavigationContainerRef,
+} from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, Text } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useNotificaciones } from "../context/NotificacionesContext";
 import { AjustesScreen } from "../screens/AjustesScreen";
 import { ImpuestoFormScreen } from "../screens/ImpuestoFormScreen";
 import { PagoFormScreen } from "../screens/PagoFormScreen";
@@ -205,8 +211,32 @@ function Principal() {
 }
 
 export function Navegacion() {
+  const navegacion = useNavigationContainerRef<RootStackParamList>();
+  const { propiedadPendiente, consumirPendiente } = useNotificaciones();
+  const listo = useRef(false);
+  const pendienteRef = useRef(propiedadPendiente);
+  pendienteRef.current = propiedadPendiente;
+
+  const abrirPendiente = () => {
+    const id = pendienteRef.current;
+    if (!id || !listo.current || !navegacion.isReady()) return;
+    navegacion.navigate("PropiedadDetalle", { id });
+    consumirPendiente();
+  };
+
+  useEffect(() => {
+    abrirPendiente();
+  }, [propiedadPendiente, consumirPendiente, navegacion]);
+
   return (
-    <NavigationContainer theme={tema}>
+    <NavigationContainer
+      ref={navegacion}
+      theme={tema}
+      onReady={() => {
+        listo.current = true;
+        abrirPendiente();
+      }}
+    >
       <Stack.Navigator screenOptions={opcionesEncabezado()}>
         <Stack.Screen
           name="Principal"

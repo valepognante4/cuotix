@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { claveValida } from "../storage/secureAuth";
 import { useAuth } from "../context/AuthContext";
 import { useCotizacion } from "../context/CotizacionContext";
+import { useNotificaciones } from "../context/NotificacionesContext";
 import {
   ETIQUETA_CHIP_DOLAR,
   ETIQUETA_DOLAR,
@@ -30,6 +31,8 @@ export function AjustesScreen() {
   const insets = useSafeAreaInsets();
   const auth = useAuth();
   const cotizacionCtx = useCotizacion();
+  const notificaciones = useNotificaciones();
+  const [avisoPrueba, setAvisoPrueba] = useState<string | null>(null);
   const [actual, setActual] = useState("");
   const [nueva, setNueva] = useState("");
   const [confirmacion, setConfirmacion] = useState("");
@@ -223,6 +226,34 @@ export function AjustesScreen() {
         <Pressable accessibilityRole="button" onPress={auth.bloquear} style={estilos.tarjeta}>
           <Text style={[tipo.semi, estilos.filaTitulo]}>Bloquear ahora</Text>
         </Pressable>
+
+        {__DEV__ ? (
+          <>
+            <Text style={[tipo.semi, estilos.seccion]}>Desarrollo</Text>
+            <View style={estilos.tarjeta}>
+              <Text style={[tipo.semi, estilos.filaTitulo]}>Probar notificación</Text>
+              <Text style={[tipo.texto, estilos.ayuda]}>
+                Llega en unos 5 segundos. El texto no incluye montos ni datos de la ficha.
+              </Text>
+              {avisoPrueba ? <Text style={[tipo.texto, estilos.ok]}>{avisoPrueba}</Text> : null}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  void notificaciones.programarPrueba().then((ok) => {
+                    setAvisoPrueba(
+                      ok
+                        ? "Programada. En unos segundos debería aparecer."
+                        : "No se pudo programar. Si rechazaste el permiso, los avisos de la app siguen.",
+                    );
+                  });
+                }}
+                style={({ pressed }) => [estilos.botonSecundario, pressed && estilos.apagado]}
+              >
+                <Text style={[tipo.boton, estilos.botonSecundarioTexto]}>Enviar aviso de prueba</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
 
         <Text style={[tipo.semi, estilos.seccion]}>Cotización</Text>
         <View style={estilos.tarjeta}>

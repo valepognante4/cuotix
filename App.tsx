@@ -14,6 +14,7 @@ import { SplashCuotix } from "./src/components/LogoCuotix";
 import { AuthProvider, useAuth } from "./src/context/AuthContext";
 import { CotizacionProvider } from "./src/context/CotizacionContext";
 import { DatosProvider, useDatos } from "./src/context/DatosContext";
+import { NotificacionesProvider } from "./src/context/NotificacionesContext";
 import { Navegacion } from "./src/navigation/Navegacion";
 import { BloqueoScreen } from "./src/screens/BloqueoScreen";
 import { ConfigurarClaveScreen } from "./src/screens/ConfigurarClaveScreen";
@@ -113,11 +114,13 @@ export default function App() {
     <SafeAreaProvider>
       <AuthProvider>
         <DatosProvider>
-          {/* CotizacionProvider envuelve Puerta/Navegacion: Inicio y Ajustes comparten la misma cotización.
-              El fetch a dolarapi se dispara al montar el provider (apertura de la app), en segundo plano. */}
-          <CotizacionProvider>
-            <Puerta />
-          </CotizacionProvider>
+          <NotificacionesProvider>
+            {/* CotizacionProvider envuelve Puerta/Navegacion: Inicio y Ajustes comparten la misma cotización.
+                El fetch a dolarapi se dispara al montar el provider (apertura de la app), en segundo plano. */}
+            <CotizacionProvider>
+              <Puerta />
+            </CotizacionProvider>
+          </NotificacionesProvider>
         </DatosProvider>
       </AuthProvider>
     </SafeAreaProvider>

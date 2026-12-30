@@ -19,7 +19,11 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.SCHEDULE_EXACT_ALARM"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -38,6 +42,13 @@
         {
           "photosPermission": "Cuotix usa tus fotos para la ficha de la propiedad.",
           "cameraPermission": "Cuotix usa la cámara para fotografiar la propiedad."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "ajustes-alquiler",
+          "enableRemoteNotifications": false
         }
       ],
       "expo-font",
