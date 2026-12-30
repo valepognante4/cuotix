@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { propiedadesDeOperacion } from "../src/domain/estadoCuenta";
 import {
+  conceptoAvisoPago,
   mesVencimientosAlDia,
-  textoAvisoPago,
   textoSinPropiedadesVencimientos,
+  tituloAvisoPago,
 } from "../src/domain/format";
 import { BASE_VACIA, type Contrato, type Propiedad } from "../src/types/models";
 
@@ -61,7 +62,13 @@ assert.equal(
   "una compra con contrato de alquiler entra en el filtro Alquiler",
 );
 
-assert.equal(textoAvisoPago(false), "Pago registrado");
-assert.equal(textoAvisoPago(true), "Cobro registrado");
+assert.equal(tituloAvisoPago(false), "¡Pago registrado!");
+assert.equal(tituloAvisoPago(true), "¡Cobro registrado!");
+assert.equal(conceptoAvisoPago({ tipo: "cuota", tipoOperacion: "compra", numeroCuota: 12 }), "Cuota 12");
+assert.equal(
+  conceptoAvisoPago({ tipo: "cuota", tipoOperacion: "alquiler", fechaVencimiento: "2027-01-10" }),
+  "Alquiler · Enero 2027",
+);
+assert.equal(conceptoAvisoPago({ tipo: "impuesto", conceptoImpuesto: "Municipal" }), "Impuesto · Municipal");
 
 console.log("verificar-vencimientos-vacio: ok");

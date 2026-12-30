@@ -37,7 +37,6 @@ import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { DialogoEliminar, ZonaCuidado } from "../components/dialogoEliminar";
 import { PanelAjusteIcl } from "../components/PanelAjusteIcl";
-import { AvisoPago } from "../components/piezas";
 import { uriDeFoto } from "../storage/fotos";
 import { tipo } from "../theme/tema";
 import type { EstadoCuenta, Propiedad } from "../types/models";
@@ -104,14 +103,6 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
     const nuevas = [...actuales].filter((numero) => !anteriores.has(numero));
     setRecienPagadas((prev) => (prev.length === nuevas.length && prev.every((numero, indice) => numero === nuevas[indice]) ? prev : nuevas));
   }, [firmaPagadas]);
-
-  const avisoPago = route.params.aviso ?? null;
-
-  useEffect(() => {
-    if (!avisoPago) return;
-    const reloj = setTimeout(() => navigation.setParams({ aviso: undefined }), 4000);
-    return () => clearTimeout(reloj);
-  }, [avisoPago, navigation]);
 
   if (!propiedad || !resumen) {
     return (
@@ -207,7 +198,7 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           estilos.contenido,
-          { paddingTop: insets.top + 12, paddingBottom: insets.bottom + (avisoPago ? 168 : 108) },
+          { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 108 },
         ]}
       >
         <View style={estilos.barra}>
@@ -606,7 +597,6 @@ export function PropiedadDetalleScreen({ navigation, route }: Props) {
       </ScrollView>
 
       <View style={[estilos.pie, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        {avisoPago ? <AvisoPago texto={avisoPago} /> : null}
         <View style={estilos.pieBotones}>
           <Pressable
             accessibilityRole="button"

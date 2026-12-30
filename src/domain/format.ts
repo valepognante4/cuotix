@@ -221,8 +221,22 @@ export function textoSinPropiedadesVencimientos(operacion: TipoOperacion | null)
   return "Todavía no cargaste propiedades";
 }
 
-export function textoAvisoPago(cobro: boolean): string {
-  return cobro ? "Cobro registrado" : "Pago registrado";
+export function tituloAvisoPago(cobro: boolean): string {
+  return cobro ? "¡Cobro registrado!" : "¡Pago registrado!";
+}
+
+export function conceptoAvisoPago(entrada: {
+  tipo: "cuota" | "impuesto";
+  tipoOperacion?: TipoOperacion;
+  numeroCuota?: number;
+  fechaVencimiento?: string;
+  conceptoImpuesto?: string;
+}): string {
+  if (entrada.tipo === "impuesto") return `Impuesto · ${entrada.conceptoImpuesto || "Impuesto"}`;
+  if (entrada.tipoOperacion === "alquiler") {
+    return entrada.fechaVencimiento ? `Alquiler · ${tituloMes(entrada.fechaVencimiento)}` : "Alquiler";
+  }
+  return entrada.numeroCuota != null ? `Cuota ${entrada.numeroCuota}` : "Cuota";
 }
 
 /** “Este mes estás al día” solo con propiedades del filtro, sin pendientes de este mes ni atrasos previos. */

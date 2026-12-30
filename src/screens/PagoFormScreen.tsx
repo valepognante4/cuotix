@@ -29,12 +29,13 @@ import {
   montoAInput,
   parseEnteroPositivo,
   parseMonto,
-  textoAvisoPago,
+  conceptoAvisoPago,
   tituloMes,
 } from "../domain/format";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { CampoFechaFicha, CampoFicha, ChipsFicha, TarjetaFicha } from "../components/fichaPropiedad";
+import { DialogoPagoRegistrado, type DatosAvisoPago } from "../components/DialogoPagoRegistrado";
 import { EtiquetaOperacion } from "../components/Operacion";
 import { uriDeFoto } from "../storage/fotos";
 import { tipo } from "../theme/tema";
@@ -89,6 +90,7 @@ export function PagoFormScreen({ navigation, route }: Props) {
   const [nota, setNota] = useState("");
   const [errores, setErrores] = useState<{ numero?: string; impuesto?: string; monto?: string; fecha?: string }>({});
   const [guardando, setGuardando] = useState(false);
+  const [avisoPago, setAvisoPago] = useState<DatosAvisoPago | null>(null);
 
   const esAlquiler = cuotas[0]?.tipoOperacion === "alquiler" || propiedad?.tipoOperacion === "alquiler";
   const cobro = tipoPago === "cuota" && cuotas.length > 0 && cuotas[0].tipoOperacion !== "compra";
@@ -160,17 +162,19 @@ export function PagoFormScreen({ navigation, route }: Props) {
         medioPago: medio,
         nota: nota.trim(),
       });
-      const aviso = textoAvisoPago(cobro);
-      const estado = navigation.getState();
-      const previa = estado.routes[estado.index - 1];
-      if (previa?.name === "PropiedadDetalle") {
-        navigation.navigate("PropiedadDetalle", { id: propiedad.id, aviso });
-      } else {
-        navigation.navigate("Principal", {
-          screen: "Vencimientos",
-          params: { screen: "Lista", params: { aviso } },
-        });
-      }
+      setAvisoPago({
+        cobro,
+        monto: montoNumero,
+        moneda,
+        concepto: conceptoAvisoPago({
+          tipo: tipoPago,
+          tipoOperacion: tipoPago === "cuota" ? cuota?.tipoOperacion : undefined,
+          numeroCuota: tipoPago === "cuota" ? cuota?.numero : undefined,
+          fechaVencimiento: tipoPago === "cuota" ? cuota?.fechaVencimiento : undefined,
+          conceptoImpuesto: tipoPago === "impuesto" ? impuesto?.concepto : undefined,
+        }),
+        propiedad: propiedad.titulo || "Sin título",
+      });
     } catch (error) {
       Alert.alert("No se pudo guardar", error instanceof ErrorCobro ? error.message : "Revisá los datos e intentá de nuevo.");
     } finally {
@@ -466,6 +470,13 @@ export function PagoFormScreen({ navigation, route }: Props) {
           </SafeAreaView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      <DialogoPagoRegistrado
+        datos={avisoPago}
+        onCerrar={() => {
+          setAvisoPago(null);
+          navigation.goBack();
+        }}
+      />
     </View>
   );
 }

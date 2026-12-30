@@ -6,7 +6,7 @@ export type PropiedadesStackParamList = {
 };
 
 export type VencimientosStackParamList = {
-  Lista: { aviso?: string } | undefined;
+  Lista: undefined;
 };
 
 export type AjustesStackParamList = {
@@ -22,7 +22,7 @@ export type TabParamList = {
 
 export type RootStackParamList = {
   Principal: NavigatorScreenParams<TabParamList> | undefined;
-  PropiedadDetalle: { id: string; aviso?: string };
+  PropiedadDetalle: { id: string };
   PropiedadForm: { id?: string } | undefined;
   ImpuestoForm: { propiedadId: string; impuestoId?: string };
   PagoForm: {
