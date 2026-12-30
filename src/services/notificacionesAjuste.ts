@@ -9,6 +9,8 @@ import {
 import type { BaseDatos } from "../types/models";
 
 export const CANAL_AJUSTES = "ajustes-alquiler";
+export const NOMBRE_CANAL_AVISOS = "Avisos de Cuotix";
+export const COLOR_AVISO = "#F2B35D";
 
 let cola = Promise.resolve();
 
@@ -37,7 +39,7 @@ async function prepararCanal(): Promise<void> {
   if (Platform.OS !== "android") return;
   try {
     await Notifications.setNotificationChannelAsync(CANAL_AJUSTES, {
-      name: "Ajustes de alquiler",
+      name: NOMBRE_CANAL_AVISOS,
       importance: Notifications.AndroidImportance.HIGH,
     });
   } catch {
@@ -101,6 +103,7 @@ async function reprogramarAhora(datos: BaseDatos, ahora: Date): Promise<void> {
       content: {
         title: aviso.titulo,
         body: aviso.cuerpo,
+        color: COLOR_AVISO,
         data: { propiedadId: aviso.propiedadId, tipo: "ajuste-alquiler" },
         sound: true,
       },
@@ -137,6 +140,7 @@ export async function programarNotificacionPrueba(propiedadId?: string): Promise
       content: {
         title: texto.titulo,
         body: texto.cuerpo,
+        color: COLOR_AVISO,
         data: {
           tipo: "ajuste-alquiler-prueba",
           ...(propiedadId ? { propiedadId } : {}),

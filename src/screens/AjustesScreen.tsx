@@ -444,7 +444,7 @@ export function AjustesScreen() {
           <Text style={[tipo.texto, estilos.ayuda]}>Versión {version}</Text>
           <Text style={[tipo.texto, estilos.ayuda]}>Los datos de propiedades, impuestos y pagos quedan solo en este teléfono.</Text>
           <Text style={[tipo.texto, estilos.ayuda]}>
-            El ícono propio de las notificaciones queda pendiente para cuando se genere el APK. En Expo Go se ve el ícono de Expo.
+            El ícono propio y el color dorado de las notificaciones se ven en el APK. En Expo Go se ve el ícono de Expo.
           </Text>
         </View>
       </View>

@@ -50,17 +50,17 @@ assert.equal(avisos[0]?.propiedadId, "prop-1");
 for (const aviso of avisos) {
   assert.equal(aviso.titulo.includes("250"), false);
   assert.equal(aviso.cuerpo.includes("250"), false);
-  assert.equal(/\d/.test(aviso.cuerpo), aviso.tipo === "antes");
+  assert.equal(/\d/.test(aviso.cuerpo), false);
   assert.equal(aviso.cuerpo.includes("Dto"), false);
 }
 
 assert.deepEqual(textoAvisoAjuste("antes"), {
-  titulo: "Ajuste de alquiler",
-  cuerpo: "En 7 días toca el ajuste de un alquiler.",
+  titulo: "📅 Ajuste en 7 días",
+  cuerpo: "Un alquiler se actualiza la semana que viene. Tocá para revisarlo.",
 });
 assert.deepEqual(textoAvisoAjuste("dia"), {
-  titulo: "Ajuste de alquiler",
-  cuerpo: "Hoy toca el ajuste de un alquiler.",
+  titulo: "🔔 Hoy toca ajustar un alquiler",
+  cuerpo: "Revisá el nuevo monto y confirmalo.",
 });
 
 const despuesDelAvisoPrevio = new Date(2026, 10, 3, 9, 0, 1, 0);

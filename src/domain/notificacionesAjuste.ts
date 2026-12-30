@@ -28,13 +28,13 @@ export function identificadorAvisoAjuste(contratoId: string, tipo: TipoAvisoAjus
 export function textoAvisoAjuste(tipo: TipoAvisoAjuste): { titulo: string; cuerpo: string } {
   if (tipo === "antes") {
     return {
-      titulo: "Ajuste de alquiler",
-      cuerpo: "En 7 días toca el ajuste de un alquiler.",
+      titulo: "📅 Ajuste en 7 días",
+      cuerpo: "Un alquiler se actualiza la semana que viene. Tocá para revisarlo.",
     };
   }
   return {
-    titulo: "Ajuste de alquiler",
-    cuerpo: "Hoy toca el ajuste de un alquiler.",
+    titulo: "🔔 Hoy toca ajustar un alquiler",
+    cuerpo: "Revisá el nuevo monto y confirmalo.",
   };
 }
 
