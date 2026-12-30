@@ -47,6 +47,8 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/notification-icon.png",
+          "color": "#F2B35D",
           "defaultChannel": "ajustes-alquiler",
           "enableRemoteNotifications": false
         }

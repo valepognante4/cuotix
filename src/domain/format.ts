@@ -1,6 +1,9 @@
 import { diasEntre, esFechaISO, hoyISO } from "./fechas";
 import type { EstadoCuenta, EstadoPropiedad, Moneda, TipoInmueble, TipoOperacion } from "../types/models";
 
+export const MAX_DIGITOS_ENTEROS_MONTO = 12;
+export const MAX_DECIMALES_MONTO = 2;
+
 export function numeroFinito(valor: unknown): number {
   return typeof valor === "number" && Number.isFinite(valor) ? valor : 0;
 }
@@ -42,17 +45,26 @@ export function parseMonto(valor: string): number | null {
     if (resto.length > 0 || !/^\d{1,2}$/.test(decimal)) return null;
     if (enteraConPuntos.includes(".") && !esSeparadorDeMiles(enteraConPuntos)) return null;
     const entera = enteraConPuntos.replace(/\./g, "");
-    if (!/^\d+$/.test(entera)) return null;
+    if (!/^\d+$/.test(entera) || !digitosEnterosValidos(entera) || decimal.length > MAX_DECIMALES_MONTO) {
+      return null;
+    }
     return redondearMoneda(Number(`${entera}.${decimal}`));
   }
 
   if (compacto.includes(".")) {
     if (!esSeparadorDeMiles(compacto)) return null;
-    return redondearMoneda(Number(compacto.replace(/\./g, "")));
+    const entera = compacto.replace(/\./g, "");
+    if (!digitosEnterosValidos(entera)) return null;
+    return redondearMoneda(Number(entera));
   }
 
-  if (!/^\d+$/.test(compacto)) return null;
+  if (!/^\d+$/.test(compacto) || !digitosEnterosValidos(compacto)) return null;
   return redondearMoneda(Number(compacto));
+}
+
+function digitosEnterosValidos(entera: string): boolean {
+  const significativos = entera.replace(/^0+(?=\d)/, "");
+  return significativos.length > 0 && significativos.length <= MAX_DIGITOS_ENTEROS_MONTO;
 }
 
 /** Muestra el monto con punto de miles y coma decimal, listo para volver a parsearse. */
@@ -78,8 +90,9 @@ export function enteroACampo(valor: number | null | undefined): string {
 }
 
 /** Solo dígitos, sin ceros a la izquierda. Vacío permitido. */
-export function enmascararEntero(entrada: string): string {
-  return entrada.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+export function enmascararEntero(entrada: string, maximoDigitos?: number): string {
+  const limpio = entrada.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  return maximoDigitos != null ? limpio.slice(0, maximoDigitos) : limpio;
 }
 
 /** Vacío → 0; texto inválido → null. */
@@ -89,19 +102,44 @@ export function parseMontoOCero(valor: string): number | null {
 }
 
 /** Reformatea mientras se escribe: los puntos de miles se reponen y la coma marca centavos. */
-export function enmascararMonto(entrada: string): string {
+export function enmascararMonto(entrada: string, maximoEnteros = MAX_DIGITOS_ENTEROS_MONTO): string {
   let texto = entrada.replace(/\s/g, "").replace(/[^\d.,]/g, "");
   if (!texto) return "";
   if (texto.endsWith(".") && !texto.slice(0, -1).includes(",")) {
     texto = `${texto.slice(0, -1)},`;
   }
   const coma = texto.indexOf(",");
-  const enteraCruda = (coma === -1 ? texto : texto.slice(0, coma)).replace(/\./g, "").replace(/^0+(?=\d)/, "");
-  const decimales = coma === -1 ? "" : texto.slice(coma + 1).replace(/\D/g, "").slice(0, 2);
+  const enteraCruda = (coma === -1 ? texto : texto.slice(0, coma))
+    .replace(/\./g, "")
+    .replace(/^0+(?=\d)/, "")
+    .slice(0, maximoEnteros);
+  const decimales = coma === -1 ? "" : texto.slice(coma + 1).replace(/\D/g, "").slice(0, MAX_DECIMALES_MONTO);
   const entera = (enteraCruda || (coma === -1 ? "" : "0")).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   if (!entera) return "";
   if (coma === -1) return entera;
   return `${entera},${decimales}`;
+}
+
+export function enmascararSuperficie(entrada: string): string {
+  return enmascararMonto(entrada, 7);
+}
+
+function digitosEnteros(valor: string): number {
+  const enteros = valor.trim().replace(/\s/g, "").split(",")[0]?.replace(/\./g, "").replace(/\D/g, "") ?? "";
+  return enteros.replace(/^0+(?=\d)/, "").length;
+}
+
+export function enmascararMontoVisible(
+  entrada: string,
+  actual: string,
+  maximoEnteros = MAX_DIGITOS_ENTEROS_MONTO,
+): string {
+  if (digitosEnteros(actual) > maximoEnteros) return enmascararMonto(entrada, 24);
+  return enmascararMonto(entrada, maximoEnteros);
+}
+
+export function enmascararSuperficieVisible(entrada: string, actual: string): string {
+  return enmascararMontoVisible(entrada, actual, 7);
 }
 
 export function parseEnteroPositivo(valor: string, maximo: number): number | null {
@@ -109,6 +147,18 @@ export function parseEnteroPositivo(valor: string, maximo: number): number | nul
   const numero = Number(valor.trim());
   if (!Number.isInteger(numero) || numero < 1 || numero > maximo) return null;
   return numero;
+}
+
+/** Porcentaje con coma decimal, hasta 2 decimales. */
+export function enmascararPorcentaje(entrada: string): string {
+  const monto = enmascararMonto(entrada);
+  const enteros = monto.split(",")[0]?.replace(/\./g, "") ?? "";
+  if (enteros.length > 4) {
+    const recorte = enteros.slice(0, 4);
+    const decimales = monto.includes(",") ? `,${monto.split(",")[1] ?? ""}` : "";
+    return `${recorte.replace(/\B(?=(\d{3})+(?!\d))/g, ".")}${decimales}`;
+  }
+  return monto;
 }
 
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];

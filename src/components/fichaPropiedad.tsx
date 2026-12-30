@@ -1,6 +1,6 @@
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Image,
   Platform,
@@ -11,10 +11,13 @@ import {
   TextInput,
   View,
   type KeyboardTypeOptions,
+  type TextInputInstance,
 } from "react-native";
 import { dateAISO, hoyISO, isoADate } from "../domain/fechas";
 import { enmascararFecha, fechaCortaAISO, fechaISOaCorta } from "../domain/format";
+import type { LimiteEntradaNumerica } from "../domain/entradaNumerica";
 import { espacio, radio, tipo } from "../theme/tema";
+import { CampoNumero } from "./CampoNumero";
 
 type Icono = keyof typeof Ionicons.glyphMap;
 
@@ -43,6 +46,9 @@ export function CampoFicha({
   teclado = "default",
   multilinea = false,
   selectTextOnFocus = false,
+  maxLength,
+  filtrar,
+  limiteNumero,
 }: {
   etiqueta: string;
   icono: Icono;
@@ -54,28 +60,63 @@ export function CampoFicha({
   teclado?: KeyboardTypeOptions;
   multilinea?: boolean;
   selectTextOnFocus?: boolean;
+  maxLength?: number;
+  filtrar?: (valor: string) => string;
+  limiteNumero?: LimiteEntradaNumerica;
 }) {
   const [activo, setActivo] = useState(false);
+  const [, setRevision] = useState(0);
+  const inputRef = useRef<TextInputInstance>(null);
+
+  function alCambiar(texto: string) {
+    let siguiente = filtrar ? filtrar(texto) : texto;
+    if (maxLength != null && valor.length <= maxLength) siguiente = siguiente.slice(0, maxLength);
+    if (siguiente !== texto) {
+      inputRef.current?.setNativeProps({ text: siguiente });
+      setRevision((actual) => actual + 1);
+    }
+    onChange(siguiente);
+  }
+
   return (
     <View style={estilos.campo}>
       <Text style={[tipo.semi, estilos.etiqueta]}>{etiqueta}</Text>
       <View style={[estilos.caja, error ? estilos.cajaError : null, activo && estilos.cajaActiva, multilinea && estilos.cajaAlta]}>
         <Ionicons name={icono} size={20} color={activo ? AMBAR : GRIS} style={estilos.icono} />
-        <TextInput
-          value={valor}
-          onChangeText={onChange}
-          placeholder={placeholder}
-          placeholderTextColor={GRIS}
-          keyboardType={teclado}
-          multiline={multilinea}
-          autoCorrect={false}
-          selectTextOnFocus={selectTextOnFocus}
-          cursorColor={AMBAR}
-          selectionColor={AMBAR}
-          onFocus={() => setActivo(true)}
-          onBlur={() => setActivo(false)}
-          style={[tipo.texto, estilos.input, multilinea && estilos.inputAlto]}
-        />
+        {limiteNumero ? (
+          <CampoNumero
+            valor={valor}
+            onChange={onChange}
+            limite={limiteNumero}
+            placeholder={placeholder}
+            placeholderTextColor={GRIS}
+            teclado={teclado}
+            selectTextOnFocus={selectTextOnFocus}
+            cursorColor={AMBAR}
+            selectionColor={AMBAR}
+            onFocus={() => setActivo(true)}
+            onBlur={() => setActivo(false)}
+            style={[tipo.texto, estilos.input]}
+          />
+        ) : (
+          <TextInput
+            ref={inputRef}
+            value={valor}
+            onChangeText={alCambiar}
+            placeholder={placeholder}
+            placeholderTextColor={GRIS}
+            keyboardType={teclado}
+            multiline={multilinea}
+            autoCorrect={false}
+            selectTextOnFocus={selectTextOnFocus}
+            maxLength={maxLength != null && valor.length <= maxLength ? maxLength : undefined}
+            cursorColor={AMBAR}
+            selectionColor={AMBAR}
+            onFocus={() => setActivo(true)}
+            onBlur={() => setActivo(false)}
+            style={[tipo.texto, estilos.input, multilinea && estilos.inputAlto]}
+          />
+        )}
       </View>
       {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
       {!error && ayuda ? <Text style={[tipo.texto, estilos.ayuda]}>{ayuda}</Text> : null}
@@ -98,6 +139,8 @@ export function CampoFechaFicha({
 }) {
   const [abierto, setAbierto] = useState(false);
   const [activo, setActivo] = useState(false);
+  const inputRef = useRef<TextInputInstance>(null);
+  const [, setRevision] = useState(0);
   const iso = fechaCortaAISO(valor);
   const fecha = iso ? isoADate(iso) : new Date();
   const iluminado = activo || abierto;
@@ -113,8 +156,16 @@ export function CampoFechaFicha({
       <View style={[estilos.caja, error ? estilos.cajaError : null, iluminado && estilos.cajaActiva]}>
         <Ionicons name="calendar-outline" size={20} color={iluminado ? AMBAR : GRIS} style={estilos.icono} />
         <TextInput
+          ref={inputRef}
           value={valor}
-          onChangeText={(texto) => onChange(enmascararFecha(texto))}
+          onChangeText={(texto) => {
+            const siguiente = enmascararFecha(texto);
+            if (siguiente !== texto) {
+              inputRef.current?.setNativeProps({ text: siguiente });
+              setRevision((actual) => actual + 1);
+            }
+            onChange(siguiente);
+          }}
           placeholder="DD/MM/AAAA"
           placeholderTextColor={GRIS}
           keyboardType="number-pad"

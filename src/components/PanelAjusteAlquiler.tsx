@@ -11,7 +11,6 @@ import {
 } from "../domain/ajusteAlquiler";
 import { hoyISO } from "../domain/fechas";
 import {
-  enmascararMonto,
   formatoFecha,
   formatoMoneda,
   montoACampo,
@@ -21,6 +20,7 @@ import {
 import { coeficienteIcl, porcentajeDesdeCoeficiente } from "../domain/icl";
 import { consultarSerieIcl } from "../services/icl";
 import { tipo } from "../theme/tema";
+import { LIMITE_MONTO } from "../domain/entradaNumerica";
 import { CampoFicha } from "./fichaPropiedad";
 
 const AMBAR = "#F2B35D";
@@ -48,6 +48,9 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
   const [iclAnteriorCampo, setIclAnteriorCampo] = useState("");
   const [iclNuevoCampo, setIclNuevoCampo] = useState("");
   const [montoCampo, setMontoCampo] = useState("");
+  const [errorIclAnterior, setErrorIclAnterior] = useState<string | undefined>();
+  const [errorIclNuevo, setErrorIclNuevo] = useState<string | undefined>();
+  const [errorMonto, setErrorMonto] = useState<string | undefined>();
   const [aplicando, setAplicando] = useState(false);
 
   const aplicarResultado = useCallback((calc: ResultadoAjusteIcl, aviso?: string | null) => {
@@ -112,7 +115,11 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
   const recalcularManual = useCallback(() => {
     const iclAnterior = parseMonto(iclAnteriorCampo);
     const iclNuevo = parseMonto(iclNuevoCampo);
-    if (iclAnterior == null || iclNuevo == null) {
+    const faltaAnterior = iclAnterior == null || !(iclAnterior > 0);
+    const faltaNuevo = iclNuevo == null || !(iclNuevo > 0);
+    setErrorIclAnterior(faltaAnterior ? "Ingresá el ICL, mayor a cero, con hasta 12 dígitos y 2 decimales." : undefined);
+    setErrorIclNuevo(faltaNuevo ? "Ingresá el ICL, mayor a cero, con hasta 12 dígitos y 2 decimales." : undefined);
+    if (faltaAnterior || faltaNuevo || iclAnterior == null || iclNuevo == null) {
       setErrorCalculo("Ingresá ambos valores del ICL.");
       return;
     }
@@ -142,9 +149,11 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
   const confirmar = useCallback(async () => {
     const nuevoMonto = parseMonto(montoCampo);
     if (nuevoMonto == null || !(nuevoMonto > 0)) {
+      setErrorMonto("Ingresá un monto mayor a cero, con hasta 12 dígitos y 2 decimales.");
       setErrorCalculo("Revisá el monto antes de confirmar.");
       return;
     }
+    setErrorMonto(undefined);
     setAplicando(true);
     try {
       await onAplicar({ nuevoMonto, fechaAjuste });
@@ -221,7 +230,12 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
             icono="analytics-outline"
             teclado="decimal-pad"
             valor={iclAnteriorCampo}
-            onChange={(v) => setIclAnteriorCampo(enmascararMonto(v))}
+            onChange={(v) => {
+              setIclAnteriorCampo(v);
+              setErrorIclAnterior(undefined);
+            }}
+            limiteNumero={LIMITE_MONTO}
+            error={errorIclAnterior}
             selectTextOnFocus
             ayuda={
               resultado && !modoManual && resultado.iclAnterior.aproximado
@@ -234,7 +248,12 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
             icono="analytics-outline"
             teclado="decimal-pad"
             valor={iclNuevoCampo}
-            onChange={(v) => setIclNuevoCampo(enmascararMonto(v))}
+            onChange={(v) => {
+              setIclNuevoCampo(v);
+              setErrorIclNuevo(undefined);
+            }}
+            limiteNumero={LIMITE_MONTO}
+            error={errorIclNuevo}
             selectTextOnFocus
             ayuda={
               resultado && !modoManual && resultado.iclNuevo.aproximado
@@ -262,7 +281,12 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
             icono="cash-outline"
             teclado="decimal-pad"
             valor={montoCampo}
-            onChange={(v) => setMontoCampo(enmascararMonto(v))}
+            onChange={(v) => {
+              setMontoCampo(v);
+              setErrorMonto(undefined);
+            }}
+            limiteNumero={LIMITE_MONTO}
+            error={errorMonto}
             selectTextOnFocus
             ayuda="Podés editarlo antes de confirmar."
           />

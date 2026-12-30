@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { claveValida } from "../storage/secureAuth";
@@ -17,7 +17,9 @@ import {
   textoUsoActual,
 } from "../domain/cotizacion";
 import { SelectorTipoDolarSheet } from "../components/SelectorTipoDolarSheet";
-import { enmascararMonto, parseMonto, montoAInput, redondearMoneda } from "../domain/format";
+import { parseMonto, montoAInput, redondearMoneda } from "../domain/format";
+import { LIMITE_MONTO, type LimiteEntradaNumerica } from "../domain/entradaNumerica";
+import { CampoNumero } from "../components/CampoNumero";
 import { PantallaBase } from "../components/PantallaBase";
 import { composicion, tipo } from "../theme/tema";
 
@@ -33,10 +35,14 @@ export function AjustesScreen() {
   const cotizacionCtx = useCotizacion();
   const notificaciones = useNotificaciones();
   const [avisoPrueba, setAvisoPrueba] = useState<string | null>(null);
+  const [avisoManual, setAvisoManual] = useState<string>();
   const [actual, setActual] = useState("");
   const [nueva, setNueva] = useState("");
   const [confirmacion, setConfirmacion] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [errorActual, setErrorActual] = useState<string | undefined>();
+  const [errorNueva, setErrorNueva] = useState<string | undefined>();
+  const [errorConfirmacion, setErrorConfirmacion] = useState<string | undefined>();
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [claveAbierta, setClaveAbierta] = useState(false);
@@ -117,19 +123,26 @@ export function AjustesScreen() {
   async function cambiar() {
     setError(null);
     setMensaje(null);
+    setErrorActual(undefined);
+    setErrorNueva(undefined);
+    setErrorConfirmacion(undefined);
+    if (!claveValida(actual)) {
+      setErrorActual("La clave actual necesita entre 4 y 8 dígitos.");
+      return;
+    }
     if (!claveValida(nueva)) {
-      setError("La clave nueva necesita entre 4 y 8 dígitos.");
+      setErrorNueva("La clave nueva necesita entre 4 y 8 dígitos.");
       return;
     }
     if (nueva !== confirmacion) {
-      setError("La confirmación no coincide.");
+      setErrorConfirmacion("La confirmación no coincide.");
       return;
     }
     setGuardando(true);
     try {
       const ok = await auth.cambiarClave(actual, nueva);
       if (!ok) {
-        setError("La clave actual no coincide.");
+        setErrorActual("La clave actual no coincide.");
         return;
       }
       setActual("");
@@ -203,9 +216,33 @@ export function AjustesScreen() {
           </Pressable>
           {claveAbierta ? (
             <View style={estilos.claveCaja}>
-              <CampoClave etiqueta="Clave actual" valor={actual} onChange={setActual} />
-              <CampoClave etiqueta="Clave nueva" valor={nueva} onChange={setNueva} />
-              <CampoClave etiqueta="Confirmar clave nueva" valor={confirmacion} onChange={setConfirmacion} />
+              <CampoClave
+                etiqueta="Clave actual"
+                valor={actual}
+                error={errorActual}
+                onChange={(valor) => {
+                  setActual(valor);
+                  setErrorActual(undefined);
+                }}
+              />
+              <CampoClave
+                etiqueta="Clave nueva"
+                valor={nueva}
+                error={errorNueva}
+                onChange={(valor) => {
+                  setNueva(valor);
+                  setErrorNueva(undefined);
+                }}
+              />
+              <CampoClave
+                etiqueta="Confirmar clave nueva"
+                valor={confirmacion}
+                error={errorConfirmacion}
+                onChange={(valor) => {
+                  setConfirmacion(valor);
+                  setErrorConfirmacion(undefined);
+                }}
+              />
               {coinciden ? <Text style={[tipo.semi, estilos.ok]}>Las claves coinciden.</Text> : null}
               {noCoinciden ? <Text style={[tipo.texto, estilos.error]}>Todavía no coinciden.</Text> : null}
               {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
@@ -337,13 +374,14 @@ export function AjustesScreen() {
           </View>
           <View style={estilos.campo}>
             <Text style={[tipo.semi, estilos.etiqueta]}>Valor venta (ARS por USD)</Text>
-            <TextInput
-              value={manualTexto}
-              onChangeText={(texto) => {
+            <CampoNumero
+              valor={manualTexto}
+              onChange={(siguiente) => {
                 setErrorManual(null);
-                setManualTexto(enmascararMonto(texto));
+                setManualTexto(siguiente);
               }}
-              keyboardType="decimal-pad"
+              limite={LIMITE_MONTO}
+              onAviso={setAvisoManual}
               placeholder="1000"
               placeholderTextColor="rgba(255,255,255,0.45)"
               cursorColor={AMBAR}
@@ -353,7 +391,7 @@ export function AjustesScreen() {
                 const monto = parseMonto(manualTexto);
                 if (monto == null || monto <= 0) {
                   if (cotizacionCtx.prefs.manualActiva || manualTexto.trim()) {
-                    setErrorManual("Ingresá un valor de venta mayor a cero (ARS por 1 USD). Ej.: 1000 o 1.250,50");
+                    setErrorManual("Ingresá un valor mayor a cero, con hasta 12 dígitos y 2 decimales.");
                   }
                   return;
                 }
@@ -365,7 +403,8 @@ export function AjustesScreen() {
               }}
             />
           </View>
-          {errorManual ? <Text style={[tipo.texto, estilos.errorRed]}>{errorManual}</Text> : null}
+          {avisoManual ? <Text style={[tipo.texto, estilos.errorRed]}>{avisoManual}</Text> : null}
+          {!avisoManual && errorManual ? <Text style={[tipo.texto, estilos.errorRed]}>{errorManual}</Text> : null}
           {cotizacionCtx.prefs.manualActiva && cotizacionCtx.cotizacion?.origen === "manual" ? (
             <Text style={[tipo.texto, estilos.ok]}>
               Cotización manual · {ETIQUETA_DOLAR[cotizacionCtx.cotizacion.tipo]} $
@@ -404,6 +443,9 @@ export function AjustesScreen() {
           <Text style={[tipo.cartel, estilos.nombre]}>Cuotix</Text>
           <Text style={[tipo.texto, estilos.ayuda]}>Versión {version}</Text>
           <Text style={[tipo.texto, estilos.ayuda]}>Los datos de propiedades, impuestos y pagos quedan solo en este teléfono.</Text>
+          <Text style={[tipo.texto, estilos.ayuda]}>
+            El ícono propio de las notificaciones queda pendiente para cuando se genere el APK. En Expo Go se ve el ícono de Expo.
+          </Text>
         </View>
       </View>
       <SelectorTipoDolarSheet
@@ -420,23 +462,29 @@ function CampoClave({
   etiqueta,
   valor,
   onChange,
+  error,
 }: {
   etiqueta: string;
   valor: string;
   onChange: (valor: string) => void;
+  error?: string;
 }) {
   const [visible, setVisible] = useState(false);
+  const limiteClave: LimiteEntradaNumerica = {
+    maximoEnteros: 8,
+    maximoDecimales: 0,
+    agruparMiles: false,
+    conservarCeros: true,
+  };
   return (
     <View style={estilos.campo}>
       <Text style={[tipo.semi, estilos.etiqueta]}>{etiqueta}</Text>
       <View style={estilos.inputFila}>
-        <TextInput
-          value={valor}
-          onChangeText={onChange}
-          keyboardType="number-pad"
+        <CampoNumero
+          valor={valor}
+          onChange={onChange}
+          limite={limiteClave}
           secureTextEntry={!visible}
-          maxLength={8}
-          autoCorrect={false}
           cursorColor={AMBAR}
           selectionColor={AMBAR}
           placeholderTextColor="rgba(255,255,255,0.45)"
@@ -452,6 +500,7 @@ function CampoClave({
           <Ionicons name={visible ? "eye-off-outline" : "eye-outline"} size={20} color={AMBAR} />
         </Pressable>
       </View>
+      {error ? <Text style={[tipo.texto, estilos.error]}>{error}</Text> : null}
     </View>
   );
 }

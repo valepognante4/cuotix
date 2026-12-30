@@ -65,6 +65,7 @@ await png(
 );
 await png("splash-icon.png", svg({ size: 1024, background: null, scale: 0.82 }));
 await png("favicon.png", svg({ size: 48, background: FONDO, scale: 0.78 }), FONDO);
+await png("notification-icon.png", svg({ size: 96, background: null, scale: 0.78, mono: true }));
 
 const generado = await readFile(join(destino, "icon.png"));
 if (generado.length < 1000) {

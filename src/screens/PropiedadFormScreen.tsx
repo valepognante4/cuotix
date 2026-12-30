@@ -30,8 +30,6 @@ import {
   ETIQUETA_INMUEBLE,
   ETIQUETA_OPERACION,
   formatoMoneda,
-  enmascararEntero,
-  enmascararMonto,
   enteroACampo,
   fechaCortaAISO,
   fechaISOaCorta,
@@ -41,6 +39,17 @@ import {
   parseMonto,
   parseMontoOCero,
 } from "../domain/format";
+import {
+  filtrarNombreVisible,
+  filtrarTextoLibreVisible,
+  filtrarTituloDireccionVisible,
+  MAX_DIRECCION,
+  MAX_NOMBRE,
+  MAX_NOTAS,
+  MAX_TITULO,
+} from "../domain/validaciones";
+import { erroresFichaPropiedad, type ErroresFichaPropiedad } from "../domain/validacionesFicha";
+import { LIMITE_MONTO, LIMITE_SUPERFICIE, type LimiteEntradaNumerica } from "../domain/entradaNumerica";
 import { useAuth } from "../context/AuthContext";
 import { useDatos } from "../context/DatosContext";
 import {
@@ -91,7 +100,25 @@ type Formulario = {
   cochera: boolean;
 };
 
-type Errores = Partial<Record<keyof Formulario, string>>;
+type Errores = ErroresFichaPropiedad;
+
+const LIMITE_AMBIENTES: LimiteEntradaNumerica = {
+  maximoEnteros: 2,
+  maximoDecimales: 0,
+  maximoValor: 99,
+  agruparMiles: false,
+};
+const LIMITE_CUOTAS: LimiteEntradaNumerica = {
+  maximoEnteros: 3,
+  maximoDecimales: 0,
+  maximoValor: MAXIMO_CUOTAS,
+  agruparMiles: false,
+};
+const LIMITE_CUOTAS_PAGADAS: LimiteEntradaNumerica = {
+  maximoEnteros: 3,
+  maximoDecimales: 0,
+  agruparMiles: false,
+};
 
 const living = require("../../assets/interior-living.jpg");
 const AMBAR = "#F2B35D";
@@ -192,6 +219,13 @@ function formularioInicial(propiedad?: Propiedad, contraparte = ""): Formulario 
   };
 }
 
+function erroresDeFicha(
+  form: Formulario,
+  opciones: { exigirObligatorios: boolean; esAlquiler: boolean },
+): Errores {
+  return erroresFichaPropiedad(form, opciones);
+}
+
 export function PropiedadFormScreen({ navigation, route }: Props) {
   const { datos, guardarPropiedad, eliminarPropiedad } = useDatos();
   const auth = useAuth();
@@ -202,14 +236,21 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
   const [alquiler, setAlquiler] = useState(() => alquilerInicial(datos, existente));
   const compraConAlquiler = existente?.tipoOperacion === "compra" && Boolean(alquilerDe(datos, existente));
   const [conservarCompra, setConservarCompra] = useState(compraConAlquiler);
-  const [validar, setValidar] = useState(false);
+  const [validar, setValidar] = useState(Boolean(id));
   const esAlquiler = form.tipoOperacion === "alquiler";
   const [fotoGuardada, setFotoGuardada] = useState<string | undefined>(
     esFotoGuardada(existente?.foto) ? existente.foto : undefined,
   );
   const [fotoNuevaUri, setFotoNuevaUri] = useState<string | null>(null);
   const [fotoQuitada, setFotoQuitada] = useState(false);
-  const [errores, setErrores] = useState<Errores>({});
+  const [errores, setErrores] = useState<Errores>(() =>
+    existente
+      ? erroresDeFicha(
+          formularioInicial(existente, datos.personas.find((p) => p.id === existente.contraparteId)?.nombre),
+          { exigirObligatorios: false, esAlquiler: existente.tipoOperacion === "alquiler" },
+        )
+      : {},
+  );
   const [guardando, setGuardando] = useState(false);
   const [confirmarBorrado, setConfirmarBorrado] = useState(false);
   const [borrando, setBorrando] = useState(false);
@@ -221,8 +262,16 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
   const vistaFoto = fotoNuevaUri ?? (fotoQuitada ? null : uriDeFoto(fotoGuardada));
 
   function setCampo<K extends keyof Formulario>(clave: K, valor: Formulario[K]) {
-    setForm((actual) => ({ ...actual, [clave]: valor }));
-    setErrores((actual) => ({ ...actual, [clave]: undefined }));
+    setForm((actual) => {
+      const siguiente = { ...actual, [clave]: valor };
+      setErrores(
+        erroresDeFicha(siguiente, {
+          exigirObligatorios: validar,
+          esAlquiler: siguiente.tipoOperacion === "alquiler",
+        }),
+      );
+      return siguiente;
+    });
   }
 
   async function elegirFoto(origen: "camara" | "galeria") {
@@ -260,11 +309,9 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
 
   async function guardar() {
     if (!form.tipoOperacion || guardando) return;
-    const siguientes: Errores = {};
-    if (!form.titulo.trim()) siguientes.titulo = "Ingresá un título.";
-    if (!form.direccion.trim()) siguientes.direccion = "Ingresá la dirección.";
+    setValidar(true);
+    const siguientes = erroresDeFicha(form, { exigirObligatorios: true, esAlquiler });
     if (esAlquiler) {
-      setValidar(true);
       const { resultado } = validarAlquiler(alquiler);
       if (!resultado || Object.keys(siguientes).length) {
         setErrores(siguientes);
@@ -294,39 +341,12 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
       });
       return;
     }
-    if (!esEstadoFichaCompraVenta(form.estadoPropiedad)) {
-      siguientes.estadoPropiedad = "Elegí En financiación, Cancelada o Escrituración pendiente.";
-    }
     const precio = parseMonto(form.precio);
-    if (precio == null || precio <= 0) siguientes.precio = "Ingresá el precio.";
     const entrega = parseMontoOCero(form.entrega);
-    if (entrega == null) siguientes.entrega = "Ingresá la entrega. Si no hay, dejalo vacío.";
-    else if (precio != null && entrega > precio) siguientes.entrega = "La entrega no puede superar el precio.";
     const fecha = fechaCortaAISO(form.fecha);
-    if (!fecha) siguientes.fecha = "Usá el formato DD/MM/AAAA.";
-
-    let cantidad: number | undefined;
-    let montoCuota: number | undefined;
-    let pagadas = 0;
-    if (form.esFinanciado) {
-      const cant = parseEnteroPositivo(form.cantidad, MAXIMO_CUOTAS);
-      const monto = parseMonto(form.montoCuota);
-      if (cant == null) siguientes.cantidad = `Ingresá entre 1 y ${MAXIMO_CUOTAS} cuotas.`;
-      if (monto == null || monto <= 0) siguientes.montoCuota = "Ingresá el monto de cada cuota.";
-      if (cant != null) cantidad = cant;
-      if (monto != null && monto > 0) montoCuota = monto;
-      const textoPagadas = form.cuotasYaPagadas.trim();
-      if (textoPagadas) {
-        if (!/^\d+$/.test(textoPagadas)) {
-          siguientes.cuotasYaPagadas = "Ingresá un número entero, o dejalo vacío.";
-        } else if (cant != null && Number(textoPagadas) >= cant) {
-          siguientes.cuotasYaPagadas = "Tiene que ser menor que la cantidad de cuotas.";
-        } else if (cant != null) {
-          pagadas = Number(textoPagadas);
-        }
-      }
-    }
-
+    const cantidad = form.esFinanciado ? parseEnteroPositivo(form.cantidad, MAXIMO_CUOTAS) ?? undefined : undefined;
+    const montoCuota = form.esFinanciado ? parseMonto(form.montoCuota) ?? undefined : undefined;
+    const pagadas = form.esFinanciado && form.cuotasYaPagadas.trim() ? Number(form.cuotasYaPagadas) : 0;
     const caracteristicas = evaluarCaracteristicas({
       tipoInmueble: form.tipoInmueble,
       dormitorios: form.dormitorios,
@@ -336,16 +356,14 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
       superficieCubierta: form.superficieCubierta,
       cochera: form.cochera,
     });
-
-    const combinados = { ...siguientes, ...caracteristicas.errores };
     if (
-      Object.keys(combinados).length > 0 ||
+      Object.keys(siguientes).length > 0 ||
       precio == null ||
       entrega == null ||
       !fecha ||
-      (form.esFinanciado && (cantidad == null || montoCuota == null))
+      (form.esFinanciado && (cantidad == null || montoCuota == null || !(montoCuota > 0)))
     ) {
-      setErrores(combinados);
+      setErrores(siguientes);
       return;
     }
 
@@ -511,16 +529,20 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               icono="home-outline"
               valor={form.titulo}
               onChange={(valor) => setCampo("titulo", valor)}
+              filtrar={(valor) => filtrarTituloDireccionVisible(valor, form.titulo, MAX_TITULO)}
               error={errores.titulo}
               placeholder="Casa Munro"
+              maxLength={MAX_TITULO}
             />
             <CampoFicha
               etiqueta="Dirección"
               icono="location-outline"
               valor={form.direccion}
               onChange={(valor) => setCampo("direccion", valor)}
+              filtrar={(valor) => filtrarTituloDireccionVisible(valor, form.direccion, MAX_DIRECCION)}
               error={errores.direccion}
               placeholder="Calle, número, localidad"
+              maxLength={MAX_DIRECCION}
             />
             <ChipsFicha
               etiqueta="Tipo"
@@ -534,7 +556,10 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               icono="person-outline"
               valor={form.contraparte}
               onChange={(valor) => setCampo("contraparte", valor)}
+              filtrar={(valor) => filtrarNombreVisible(valor, form.contraparte)}
+              error={errores.contraparte}
               placeholder="Nombre y apellido"
+              maxLength={MAX_NOMBRE}
             />
             <ChipsFicha
               etiqueta="Estado"
@@ -554,8 +579,11 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               icono="document-text-outline"
               valor={form.notas}
               onChange={(valor) => setCampo("notas", valor)}
+              filtrar={(valor) => filtrarTextoLibreVisible(valor, form.notas, MAX_NOTAS, true)}
+              error={errores.notas}
               multilinea
               placeholder="Escribano, inmobiliaria, observaciones"
+              maxLength={MAX_NOTAS}
             />
           </TarjetaFicha>
           </Seccion>
@@ -572,7 +600,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
                   etiqueta="Dormitorios"
                   icono="bed-outline"
                   valor={form.dormitorios}
-                  onChange={(valor) => setCampo("dormitorios", valor.replace(/\D/g, ""))}
+                  onChange={(valor) => setCampo("dormitorios", valor)}
+                  limiteNumero={LIMITE_AMBIENTES}
                   error={errores.dormitorios}
                   teclado="number-pad"
                   placeholder="0"
@@ -581,7 +610,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
                   etiqueta="Baños"
                   icono="water-outline"
                   valor={form.banos}
-                  onChange={(valor) => setCampo("banos", valor.replace(/\D/g, ""))}
+                  onChange={(valor) => setCampo("banos", valor)}
+                  limiteNumero={LIMITE_AMBIENTES}
                   error={errores.banos}
                   teclado="number-pad"
                   placeholder="0"
@@ -590,7 +620,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
                   etiqueta="Ambientes"
                   icono="grid-outline"
                   valor={form.ambientes}
-                  onChange={(valor) => setCampo("ambientes", valor.replace(/\D/g, ""))}
+                  onChange={(valor) => setCampo("ambientes", valor)}
+                  limiteNumero={LIMITE_AMBIENTES}
                   error={errores.ambientes}
                   teclado="number-pad"
                   placeholder="0"
@@ -601,7 +632,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               etiqueta="Superficie total"
               icono="expand-outline"
               valor={form.superficieTotal}
-              onChange={(valor) => setCampo("superficieTotal", enmascararMonto(valor))}
+              onChange={(valor) => setCampo("superficieTotal", valor)}
+              limiteNumero={LIMITE_SUPERFICIE}
               error={errores.superficieTotal}
               teclado="decimal-pad"
               placeholder="120"
@@ -611,7 +643,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               etiqueta="Superficie cubierta"
               icono="square-outline"
               valor={form.superficieCubierta}
-              onChange={(valor) => setCampo("superficieCubierta", enmascararMonto(valor))}
+              onChange={(valor) => setCampo("superficieCubierta", valor)}
+              limiteNumero={LIMITE_SUPERFICIE}
               error={errores.superficieCubierta}
               teclado="decimal-pad"
               placeholder="90"
@@ -638,7 +671,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               etiqueta="Precio total"
               icono="cash-outline"
               valor={form.precio}
-              onChange={(valor) => setCampo("precio", enmascararMonto(valor))}
+              onChange={(valor) => setCampo("precio", valor)}
+              limiteNumero={LIMITE_MONTO}
               error={errores.precio}
               teclado="decimal-pad"
               placeholder="0"
@@ -649,7 +683,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
               etiqueta="Entrega inicial"
               icono="wallet-outline"
               valor={form.entrega}
-              onChange={(valor) => setCampo("entrega", enmascararMonto(valor))}
+              onChange={(valor) => setCampo("entrega", valor)}
+              limiteNumero={LIMITE_MONTO}
               error={errores.entrega}
               teclado="decimal-pad"
               placeholder="0"
@@ -667,7 +702,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
                   etiqueta="Cantidad de cuotas"
                   icono="list-outline"
                   valor={form.cantidad}
-                  onChange={(valor) => setCampo("cantidad", enmascararEntero(valor))}
+                  onChange={(valor) => setCampo("cantidad", valor)}
+                  limiteNumero={LIMITE_CUOTAS}
                   error={errores.cantidad}
                   teclado="number-pad"
                   placeholder="0"
@@ -677,7 +713,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
                   etiqueta="Cuotas ya pagadas"
                   icono="checkmark-circle-outline"
                   valor={form.cuotasYaPagadas}
-                  onChange={(valor) => setCampo("cuotasYaPagadas", enmascararEntero(valor))}
+                  onChange={(valor) => setCampo("cuotasYaPagadas", valor)}
+                  limiteNumero={LIMITE_CUOTAS_PAGADAS}
                   error={errores.cuotasYaPagadas}
                   teclado="number-pad"
                   placeholder="0"
@@ -688,7 +725,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
                   etiqueta="Monto de la cuota"
                   icono="pricetag-outline"
                   valor={form.montoCuota}
-                  onChange={(valor) => setCampo("montoCuota", enmascararMonto(valor))}
+                  onChange={(valor) => setCampo("montoCuota", valor)}
+                  limiteNumero={LIMITE_MONTO}
                   error={errores.montoCuota}
                   teclado="decimal-pad"
                   placeholder="0"

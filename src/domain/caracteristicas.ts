@@ -1,8 +1,13 @@
-import { parseMonto } from "./format";
+import {
+  errorCubiertaMayorQueTotal,
+  errorEnteroEnRango,
+  errorSuperficie,
+  MAX_AMBIENTES,
+  MAX_BANOS,
+  MAX_DORMITORIOS,
+  parseSuperficie,
+} from "./validaciones";
 import type { Propiedad, TipoInmueble } from "../types/models";
-
-const MAXIMO_AMBIENTES = 99;
-const MAXIMA_SUPERFICIE = 1_000_000;
 
 export type ErroresCaracteristicas = {
   dormitorios?: string;
@@ -26,24 +31,30 @@ export type DatosCaracteristicas = Pick<
 type ClaveEntera = "dormitorios" | "banos" | "ambientes";
 type ClaveSuperficie = "superficieTotal" | "superficieCubierta";
 
+const MAXIMO_POR_CLAVE: Record<ClaveEntera, number> = {
+  dormitorios: MAX_DORMITORIOS,
+  banos: MAX_BANOS,
+  ambientes: MAX_AMBIENTES,
+};
+
 function leerEntero(
   valor: string,
   errores: ErroresCaracteristicas,
   clave: ClaveEntera,
   etiqueta: string,
 ): number | undefined {
+  const error = errorEnteroEnRango(valor, {
+    minimo: 0,
+    maximo: MAXIMO_POR_CLAVE[clave],
+    etiqueta: etiqueta.toLowerCase(),
+  });
+  if (error) {
+    errores[clave] = error;
+    return undefined;
+  }
   const limpio = valor.trim();
   if (!limpio) return undefined;
-  if (!/^\d+$/.test(limpio)) {
-    errores[clave] = `${etiqueta} tiene que ser un número entero.`;
-    return undefined;
-  }
-  const numero = Number(limpio);
-  if (numero > MAXIMO_AMBIENTES) {
-    errores[clave] = `${etiqueta} es demasiado grande.`;
-    return undefined;
-  }
-  return numero;
+  return Number(limpio);
 }
 
 function leerSuperficie(
@@ -52,18 +63,13 @@ function leerSuperficie(
   clave: ClaveSuperficie,
   etiqueta: string,
 ): number | undefined {
-  const limpio = valor.trim();
-  if (!limpio) return undefined;
-  const numero = parseMonto(limpio);
-  if (numero == null) {
-    errores[clave] = `${etiqueta} tiene que ser un número.`;
+  const error = errorSuperficie(valor, etiqueta);
+  if (error) {
+    errores[clave] = error;
     return undefined;
   }
-  if (numero > MAXIMA_SUPERFICIE) {
-    errores[clave] = `${etiqueta} es demasiado grande.`;
-    return undefined;
-  }
-  return numero;
+  if (!valor.trim()) return undefined;
+  return parseSuperficie(valor) ?? undefined;
 }
 
 /**
@@ -89,6 +95,15 @@ export function evaluarCaracteristicas(entrada: {
   const ambientes = terreno
     ? undefined
     : leerEntero(entrada.ambientes, errores, "ambientes", "Ambientes");
+  const superficieTotal = leerSuperficie(entrada.superficieTotal, errores, "superficieTotal", "Superficie total");
+  const superficieCubierta = leerSuperficie(
+    entrada.superficieCubierta,
+    errores,
+    "superficieCubierta",
+    "Superficie cubierta",
+  );
+  const cubiertaMayor = errorCubiertaMayorQueTotal(entrada.superficieTotal, entrada.superficieCubierta);
+  if (cubiertaMayor) errores.superficieCubierta = cubiertaMayor;
 
   return {
     errores,
@@ -97,13 +112,8 @@ export function evaluarCaracteristicas(entrada: {
       dormitorios,
       banos,
       ambientes,
-      superficieTotal: leerSuperficie(entrada.superficieTotal, errores, "superficieTotal", "Superficie total"),
-      superficieCubierta: leerSuperficie(
-        entrada.superficieCubierta,
-        errores,
-        "superficieCubierta",
-        "Superficie cubierta",
-      ),
+      superficieTotal,
+      superficieCubierta,
       cochera: entrada.cochera ? true : undefined,
     },
   };

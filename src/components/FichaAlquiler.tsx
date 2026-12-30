@@ -16,7 +16,6 @@ import {
 import { armarCuotas } from "../domain/cuotas";
 import { hoyISO } from "../domain/fechas";
 import {
-  enmascararMonto,
   fechaCortaAISO,
   fechaISOaCorta,
   montoACampo,
@@ -24,7 +23,21 @@ import {
   parseEnteroPositivo,
   parseMonto,
 } from "../domain/format";
+import {
+  errorDni,
+  errorFinAntesDeInicio,
+  errorNombre,
+  errorTelefono,
+  filtrarNombreVisible,
+  filtrarTelefono,
+  MAX_DIA_VENCIMIENTO,
+  MAX_DNI,
+  MAX_NOMBRE,
+  MAX_PORCENTAJE,
+  MAX_TELEFONO,
+} from "../domain/validaciones";
 import { tipo } from "../theme/tema";
+import { LIMITE_MONTO, type LimiteEntradaNumerica } from "../domain/entradaNumerica";
 import { CampoFechaFicha, CampoFicha, ChipsFicha, TarjetaFicha } from "./fichaPropiedad";
 
 export function alquilerInicial(datos: BaseDatos, propiedad?: Propiedad) {
@@ -54,6 +67,25 @@ export function alquilerInicial(datos: BaseDatos, propiedad?: Propiedad) {
 
 type Campos = ReturnType<typeof alquilerInicial>;
 
+const LIMITE_DNI: LimiteEntradaNumerica = {
+  maximoEnteros: MAX_DNI,
+  maximoDecimales: 0,
+  agruparMiles: false,
+  conservarCeros: true,
+};
+const LIMITE_DIA: LimiteEntradaNumerica = {
+  maximoEnteros: 2,
+  maximoDecimales: 0,
+  maximoValor: MAX_DIA_VENCIMIENTO,
+  agruparMiles: false,
+};
+const LIMITE_PORCENTAJE: LimiteEntradaNumerica = {
+  maximoEnteros: 4,
+  maximoDecimales: 2,
+  maximoValor: MAX_PORCENTAJE,
+  agruparMiles: true,
+};
+
 export function validarAlquiler(campos: Campos) {
   const errores: Partial<Record<keyof Campos, string>> = {};
   const nombre = campos.nombre.trim();
@@ -69,17 +101,29 @@ export function validarAlquiler(campos: Campos) {
   let porcentajeAjuste: number | undefined;
   if (conAjuste && campos.tipoAjuste === "porcentaje") {
     const pct = parseMonto(campos.porcentajeAjuste);
-    if (pct == null || pct < 0) errores.porcentajeAjuste = "Ingresá un porcentaje válido (podés usar 0).";
-    else porcentajeAjuste = pct;
+    if (pct == null || pct < 0 || pct > MAX_PORCENTAJE) {
+      errores.porcentajeAjuste = `Ingresá un porcentaje entre 0 y ${MAX_PORCENTAJE}.`;
+    } else porcentajeAjuste = pct;
   }
-  if (!nombre) errores.nombre = "Ingresá el nombre del inquilino.";
-  if (!/^[\d +()-]+$/.test(telefono) || telefono.replace(/\D/g, "").length < 6) errores.telefono = "Revisá el teléfono.";
-  if (!/^\d{7,8}$/.test(dni)) errores.dni = "Ingresá un DNI de 7 u 8 dígitos.";
-  if (!montoMensual) errores.mensual = "Ingresá un monto mensual mayor a cero.";
+  const errorNom = errorNombre(nombre, "el nombre del inquilino");
+  if (errorNom) errores.nombre = errorNom;
+  const errorTel = errorTelefono(telefono);
+  if (errorTel) errores.telefono = errorTel;
+  const errorDocumento = errorDni(dni);
+  if (errorDocumento) errores.dni = errorDocumento;
+  if (montoMensual == null || !(montoMensual > 0)) {
+    errores.mensual = "Ingresá un monto mensual mayor a cero, con hasta 12 dígitos y 2 decimales.";
+  }
   if (!diaVencimiento) errores.dia = "Elegí un día del 1 al 31.";
   if (!fechaInicio) errores.inicio = "Ingresá una fecha de inicio válida.";
-  if (fechaFin === null || (fechaInicio && fechaFin && fechaFin < fechaInicio)) errores.fin = "Revisá la fecha de fin.";
-  if (depositoGarantia === null) errores.deposito = "Ingresá un depósito válido.";
+  const errorFin = campos.fin
+    ? errorFinAntesDeInicio(campos.inicio, campos.fin)
+    : fechaFin === null
+      ? "Revisá la fecha de fin."
+      : undefined;
+  if (errorFin) errores.fin = errorFin;
+  if (depositoGarantia === null) errores.deposito = "Ingresá un depósito válido, con hasta 12 dígitos y 2 decimales.";
+  if (depositoGarantia != null && depositoGarantia < 0) errores.deposito = "El depósito no puede ser negativo.";
 
   const tipoAjuste = conAjuste ? campos.tipoAjuste : undefined;
   const inicioCambio = Boolean(fechaInicio && campos.inicio !== campos.inicioOriginal);
@@ -131,7 +175,20 @@ export function FichaAlquiler({
   onChange: (valor: Campos) => void;
   validar: boolean;
 }) {
-  const errores = validar ? validarAlquiler(campos).errores : {};
+  const erroresTodos = validarAlquiler(campos).errores;
+  const errores = validar
+    ? erroresTodos
+    : {
+        nombre: campos.nombre.trim() ? erroresTodos.nombre : undefined,
+        telefono: campos.telefono.trim() ? erroresTodos.telefono : undefined,
+        dni: campos.dni.trim() ? erroresTodos.dni : undefined,
+        mensual: campos.mensual.trim() ? erroresTodos.mensual : undefined,
+        dia: campos.dia.trim() ? erroresTodos.dia : undefined,
+        inicio: campos.inicio.trim() ? erroresTodos.inicio : undefined,
+        fin: campos.fin.trim() ? erroresTodos.fin : undefined,
+        deposito: campos.deposito.trim() ? erroresTodos.deposito : undefined,
+        porcentajeAjuste: campos.porcentajeAjuste.trim() ? erroresTodos.porcentajeAjuste : undefined,
+      };
   const cambiar = (clave: Exclude<keyof Campos, "moneda" | "frecuenciaAjuste" | "tipoAjuste">) => (valor: string) =>
     onChange({ ...campos, [clave]: valor });
   const conAjuste = campos.frecuenciaAjuste > 0;
@@ -144,7 +201,9 @@ export function FichaAlquiler({
           icono="person-outline"
           valor={campos.nombre}
           onChange={cambiar("nombre")}
+          filtrar={(valor) => filtrarNombreVisible(valor, campos.nombre)}
           error={errores.nombre}
+          maxLength={MAX_NOMBRE}
         />
         <CampoFicha
           etiqueta="Teléfono"
@@ -152,7 +211,9 @@ export function FichaAlquiler({
           teclado="phone-pad"
           valor={campos.telefono}
           onChange={cambiar("telefono")}
+          filtrar={filtrarTelefono}
           error={errores.telefono}
+          maxLength={MAX_TELEFONO}
         />
         <CampoFicha
           etiqueta="DNI"
@@ -160,7 +221,9 @@ export function FichaAlquiler({
           teclado="number-pad"
           valor={campos.dni}
           onChange={cambiar("dni")}
+          limiteNumero={LIMITE_DNI}
           error={errores.dni}
+          maxLength={MAX_DNI}
         />
       </TarjetaFicha>
       <TarjetaFicha titulo="Alquiler">
@@ -175,7 +238,8 @@ export function FichaAlquiler({
           icono="cash-outline"
           teclado="decimal-pad"
           valor={campos.mensual}
-          onChange={(v) => cambiar("mensual")(enmascararMonto(v))}
+          onChange={cambiar("mensual")}
+          limiteNumero={LIMITE_MONTO}
           error={errores.mensual}
           placeholder="0"
           selectTextOnFocus
@@ -186,7 +250,9 @@ export function FichaAlquiler({
           teclado="number-pad"
           valor={campos.dia}
           onChange={cambiar("dia")}
+          limiteNumero={LIMITE_DIA}
           error={errores.dia}
+          maxLength={2}
           ayuda="Si el mes es más corto, vence el último día."
         />
         <CampoFechaFicha etiqueta="Fecha de inicio" valor={campos.inicio} onChange={cambiar("inicio")} error={errores.inicio} />
@@ -202,7 +268,8 @@ export function FichaAlquiler({
           icono="wallet-outline"
           teclado="decimal-pad"
           valor={campos.deposito}
-          onChange={(v) => cambiar("deposito")(enmascararMonto(v))}
+          onChange={cambiar("deposito")}
+          limiteNumero={LIMITE_MONTO}
           error={errores.deposito}
           placeholder="0"
           selectTextOnFocus
@@ -236,7 +303,8 @@ export function FichaAlquiler({
                 icono="trending-up-outline"
                 teclado="decimal-pad"
                 valor={campos.porcentajeAjuste}
-                onChange={(v) => cambiar("porcentajeAjuste")(enmascararMonto(v))}
+                onChange={cambiar("porcentajeAjuste")}
+                limiteNumero={LIMITE_PORCENTAJE}
                 error={errores.porcentajeAjuste}
                 placeholder="0"
                 selectTextOnFocus

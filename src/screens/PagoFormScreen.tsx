@@ -21,7 +21,6 @@ import { MAXIMO_CUOTAS } from "../domain/cuotas";
 import { hoyISO } from "../domain/fechas";
 import {
   ETIQUETA_OPERACION,
-  enmascararMonto,
   fechaCortaAISO,
   fechaISOaCorta,
   formatoFecha,
@@ -32,6 +31,8 @@ import {
   conceptoAvisoPago,
   tituloMes,
 } from "../domain/format";
+import { errorFecha, errorTextoLibre, filtrarTextoLibreVisible, MAX_NOTA_PAGO } from "../domain/validaciones";
+import { LIMITE_MONTO, type LimiteEntradaNumerica } from "../domain/entradaNumerica";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
 import { CampoFechaFicha, CampoFicha, ChipsFicha, TarjetaFicha } from "../components/fichaPropiedad";
@@ -88,7 +89,13 @@ export function PagoFormScreen({ navigation, route }: Props) {
   const [fecha, setFecha] = useState(fechaISOaCorta(hoyISO()));
   const [medio, setMedio] = useState<(typeof MEDIOS_PAGO)[number]>("Transferencia");
   const [nota, setNota] = useState("");
-  const [errores, setErrores] = useState<{ numero?: string; impuesto?: string; monto?: string; fecha?: string }>({});
+  const [errores, setErrores] = useState<{
+    numero?: string;
+    impuesto?: string;
+    monto?: string;
+    fecha?: string;
+    nota?: string;
+  }>({});
   const [guardando, setGuardando] = useState(false);
   const [avisoPago, setAvisoPago] = useState<DatosAvisoPago | null>(null);
 
@@ -121,11 +128,16 @@ export function PagoFormScreen({ navigation, route }: Props) {
 
   async function guardar() {
     if (!propiedad || guardando) return;
-    const siguientes: { numero?: string; impuesto?: string; monto?: string; fecha?: string } = {};
+    const siguientes: { numero?: string; impuesto?: string; monto?: string; fecha?: string; nota?: string } = {};
     const montoNumero = parseMonto(monto);
     const fechaISO = fechaCortaAISO(fecha);
-    if (montoNumero == null || montoNumero <= 0) siguientes.monto = "Ingresá un monto mayor a cero.";
-    if (!fechaISO) siguientes.fecha = "Usá el formato DD/MM/AAAA.";
+    if (montoNumero == null || montoNumero <= 0) {
+      siguientes.monto = "Ingresá un monto mayor a cero, con hasta 12 dígitos y 2 decimales.";
+    }
+    const errorFechaPago = errorFecha(fecha);
+    if (errorFechaPago) siguientes.fecha = errorFechaPago;
+    const errorNota = errorTextoLibre(nota, { maximo: MAX_NOTA_PAGO, etiqueta: "la nota", multilinea: true });
+    if (errorNota) siguientes.nota = errorNota;
 
     if (tipoPago === "cuota") {
       if (cuotas.length === 0) {
@@ -331,13 +343,18 @@ export function PagoFormScreen({ navigation, route }: Props) {
                       icono="list-outline"
                       valor={numero}
                       onChange={(valor) => {
-                        const limpio = valor.replace(/\D/g, "").slice(0, String(limite).length);
-                        setNumero(limpio);
-                        const n = parseEnteroPositivo(limpio, limite);
+                        setNumero(valor);
+                        const n = parseEnteroPositivo(valor, limite);
                         const elegida = n ? cuotas.find((item) => item.numero === n) : undefined;
                         if (elegida && !elegida.pagada) setMonto(montoAInput(elegida.pendiente));
                         setErrores((actual) => ({ ...actual, numero: undefined }));
                       }}
+                      limiteNumero={{
+                        maximoEnteros: String(limite).length,
+                        maximoDecimales: 0,
+                        maximoValor: limite,
+                        agruparMiles: false,
+                      } satisfies LimiteEntradaNumerica}
                       teclado="number-pad"
                       error={errores.numero}
                     />
@@ -409,9 +426,17 @@ export function PagoFormScreen({ navigation, route }: Props) {
                 icono="cash-outline"
                 valor={monto}
                 onChange={(valor) => {
-                  setMonto(enmascararMonto(valor));
-                  setErrores((actual) => ({ ...actual, monto: undefined }));
+                  setMonto(valor);
+                  const numeroMonto = parseMonto(valor);
+                  setErrores((actual) => ({
+                    ...actual,
+                    monto:
+                      valor.trim() && (numeroMonto == null || numeroMonto <= 0)
+                        ? "Ingresá un monto mayor a cero, con hasta 12 dígitos y 2 decimales."
+                        : undefined,
+                  }));
                 }}
+                limiteNumero={LIMITE_MONTO}
                 teclado="decimal-pad"
                 error={errores.monto}
                 ayuda={cobro ? "Podés ingresar el total o un cobro parcial." : "Usá coma para los decimales."}
@@ -452,7 +477,16 @@ export function PagoFormScreen({ navigation, route }: Props) {
                 etiqueta="Nota"
                 icono="document-text-outline"
                 valor={nota}
-                onChange={setNota}
+                onChange={(valor) => {
+                  setNota(valor);
+                  setErrores((actual) => ({
+                    ...actual,
+                    nota: errorTextoLibre(valor, { maximo: MAX_NOTA_PAGO, etiqueta: "la nota", multilinea: true }),
+                  }));
+                }}
+                filtrar={(valor) => filtrarTextoLibreVisible(valor, nota, MAX_NOTA_PAGO, true)}
+                error={errores.nota}
+                maxLength={MAX_NOTA_PAGO}
                 placeholder="Opcional"
               />
             </TarjetaFicha>

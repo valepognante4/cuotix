@@ -13,6 +13,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -27,7 +28,10 @@ import {
   frecuenciasVisiblesEnFormulario,
   type AlcanceMonto,
 } from "../domain/impuestosRecurrentes";
-import { enmascararMonto, fechaCortaAISO, fechaISOaCorta, montoACampo, parseMonto, textoPlazo } from "../domain/format";
+import { fechaCortaAISO, fechaISOaCorta, montoACampo, parseMonto, textoPlazo } from "../domain/format";
+import { LIMITE_MONTO } from "../domain/entradaNumerica";
+import { CampoNumero } from "../components/CampoNumero";
+import { errorFecha, errorTextoLibre, filtrarTextoLibreVisible, MAX_CONCEPTO } from "../domain/validaciones";
 import { dateAISO, diaDeFechaISO, hoyISO, isoADate, sumarDias } from "../domain/fechas";
 import { useDatos } from "../context/DatosContext";
 import { uriDeFoto } from "../storage/fotos";
@@ -117,6 +121,9 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
   const [errores, setErrores] = useState<{ concepto?: string; monto?: string; fecha?: string }>({});
   const [guardando, setGuardando] = useState(false);
   const [calendario, setCalendario] = useState(false);
+  const conceptoRef = useRef<TextInputInstance>(null);
+  const [avisoMonto, setAvisoMonto] = useState<string>();
+  const [, setRevision] = useState(0);
   const { reducir, definido } = useMovimiento();
   const chip = chipDe(concepto);
   const iso = fechaCortaAISO(fecha);
@@ -125,13 +132,34 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
   const recurrente = esRecurrente({ frecuencia });
   const frecuenciasUi = frecuenciasVisiblesEnFormulario(frecuencia);
 
+  useEffect(() => {
+    if (!existente) return;
+    const siguientes: { concepto?: string; monto?: string; fecha?: string } = {};
+    const errorConcepto = errorTextoLibre(existente.concepto, {
+      obligatorio: true,
+      maximo: MAX_CONCEPTO,
+      etiqueta: "el concepto",
+    });
+    if (errorConcepto) siguientes.concepto = errorConcepto;
+    if (!(existente.monto > 0)) siguientes.monto = "Ingresá un monto mayor a 0, con hasta 12 dígitos y 2 decimales.";
+    if (Object.keys(siguientes).length) setErrores(siguientes);
+  }, [existente]);
+
   async function persistir(alcanceMonto: AlcanceMonto = "solo") {
     const siguientes: { concepto?: string; monto?: string; fecha?: string } = {};
-    if (!concepto.trim()) siguientes.concepto = "Ingresá el concepto.";
+    const errorConcepto = errorTextoLibre(concepto, {
+      obligatorio: true,
+      maximo: MAX_CONCEPTO,
+      etiqueta: "el concepto",
+    });
+    if (errorConcepto) siguientes.concepto = errorConcepto;
     const montoNumero = parseMonto(monto);
-    if (montoNumero == null || montoNumero <= 0) siguientes.monto = "Ingresá un monto mayor a 0.";
+    if (montoNumero == null || montoNumero <= 0) {
+      siguientes.monto = "Ingresá un monto mayor a 0, con hasta 12 dígitos y 2 decimales.";
+    }
     const fechaISO = fechaCortaAISO(fecha);
-    if (!fechaISO) siguientes.fecha = "Usá el formato DD/MM/AAAA.";
+    const errorFechaImpuesto = errorFecha(fecha);
+    if (errorFechaImpuesto) siguientes.fecha = errorFechaImpuesto;
     if (Object.keys(siguientes).length > 0 || montoNumero == null || !fechaISO) {
       setErrores(siguientes);
       return;
@@ -186,7 +214,12 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
   function guardar() {
     const montoNumero = parseMonto(monto);
     const fechaISO = fechaCortaAISO(fecha);
-    if (!concepto.trim() || montoNumero == null || montoNumero <= 0 || !fechaISO) {
+    if (
+      errorTextoLibre(concepto, { obligatorio: true, maximo: MAX_CONCEPTO, etiqueta: "el concepto" }) ||
+      montoNumero == null ||
+      montoNumero <= 0 ||
+      !fechaISO
+    ) {
       void persistir("solo");
       return;
     }
@@ -309,16 +342,30 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
                 </View>
                 {chip === "Otro" ? (
                   <TextInput
+                    ref={conceptoRef}
                     value={concepto}
                     onChangeText={(valor) => {
-                      setConcepto(valor);
-                      setErrores((actual) => ({ ...actual, concepto: undefined }));
+                      const siguiente = filtrarTextoLibreVisible(valor, concepto, MAX_CONCEPTO);
+                      if (siguiente !== valor) {
+                        conceptoRef.current?.setNativeProps({ text: siguiente });
+                        setRevision((actual) => actual + 1);
+                      }
+                      setConcepto(siguiente);
+                      setErrores((actual) => ({
+                        ...actual,
+                        concepto: errorTextoLibre(siguiente, {
+                          obligatorio: false,
+                          maximo: MAX_CONCEPTO,
+                          etiqueta: "el concepto",
+                        }),
+                      }));
                     }}
                     placeholder="Nombre del impuesto"
                     placeholderTextColor="rgba(255,255,255,0.45)"
                     cursorColor={AMBAR}
                     selectionColor={AMBAR}
                     autoCorrect={false}
+                    maxLength={concepto.length <= MAX_CONCEPTO ? MAX_CONCEPTO : undefined}
                     style={[tipo.texto, estilos.input]}
                   />
                 ) : null}
@@ -377,22 +424,31 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
                 <Text style={[tipo.semi, estilos.etiqueta]}>Monto</Text>
                 <View style={estilos.montoFila}>
                   <Text style={[tipo.semi, estilos.moneda]}>{simboloMoneda}</Text>
-                  <TextInput
-                    value={monto}
-                    onChangeText={(valor) => {
-                      setMonto(enmascararMonto(valor));
-                      setErrores((actual) => ({ ...actual, monto: undefined }));
+                  <CampoNumero
+                    valor={monto}
+                    onChange={(siguiente) => {
+                      setMonto(siguiente);
+                      const numero = parseMonto(siguiente);
+                      setErrores((actual) => ({
+                        ...actual,
+                        monto:
+                          siguiente.trim() && (numero == null || numero <= 0)
+                            ? "Ingresá un monto mayor a 0, con hasta 12 dígitos y 2 decimales."
+                            : undefined,
+                      }));
                     }}
+                    limite={LIMITE_MONTO}
+                    onAviso={setAvisoMonto}
                     placeholder="0"
                     placeholderTextColor="rgba(255,255,255,0.35)"
-                    keyboardType="decimal-pad"
                     selectTextOnFocus
                     cursorColor={AMBAR}
                     selectionColor={AMBAR}
                     style={[tipo.numero, estilos.montoInput]}
                   />
                 </View>
-                {errores.monto ? <Text style={[tipo.texto, estilos.error]}>{errores.monto}</Text> : null}
+                {avisoMonto ? <Text style={[tipo.texto, estilos.error]}>{avisoMonto}</Text> : null}
+                {!avisoMonto && errores.monto ? <Text style={[tipo.texto, estilos.error]}>{errores.monto}</Text> : null}
               </View>
             </Seccion>
 
