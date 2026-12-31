@@ -18,7 +18,7 @@ import {
   parseMonto,
 } from "../domain/format";
 import { coeficienteIcl, porcentajeDesdeCoeficiente } from "../domain/icl";
-import { consultarSerieIcl } from "../services/icl";
+import { avisoIclVisible, consultarSerieIcl } from "../services/icl";
 import { tipo } from "../theme/tema";
 import { LIMITE_MONTO } from "../domain/entradaNumerica";
 import { CampoFicha } from "./fichaPropiedad";
@@ -62,12 +62,12 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
     setMontoCampo(montoAInput(calc.montoSugerido));
   }, []);
 
-  const consultar = useCallback(async () => {
+  const consultar = useCallback(async (forzarRed = false) => {
     setCargando(true);
     setErrorCalculo(null);
     setAvisoRed(null);
     try {
-      const consulta = await consultarSerieIcl(fechaUltimo, fechaAjuste);
+      const consulta = await consultarSerieIcl(fechaUltimo, fechaAjuste, { forzarRed });
       if (consulta.ok || consulta.cubreRango) {
         const calc = calcularAjusteIcl({
           montoActual: contrato.montoMensual,
@@ -80,17 +80,27 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
           setErrorCalculo(`${calc.error} Cargá los índices a mano. No se inventa un monto.`);
           setResultado(null);
           setMontoCampo("");
-          setAvisoRed(consulta.ok ? null : consulta.error);
+          setAvisoRed(consulta.ok ? null : avisoIclVisible(consulta.error, consulta.cubreRango, consulta.actualizadoEn));
           return;
         }
-        aplicarResultado(calc, consulta.ok ? null : `${consulta.error} Usamos la caché local.`);
+        aplicarResultado(
+          calc,
+          consulta.ok ? null : avisoIclVisible(consulta.error, consulta.cubreRango, consulta.actualizadoEn),
+        );
         setModoManual(false);
         return;
       }
       setModoManual(true);
       setResultado(null);
       setMontoCampo("");
-      setAvisoRed(consulta.error);
+      setAvisoRed(avisoIclVisible(consulta.error, consulta.cubreRango, consulta.actualizadoEn));
+      setErrorCalculo("Falta el ICL de ese período. Cargá los índices a mano. No se inventa un monto.");
+    } catch (error) {
+      console.warn("[icl] consulta", error);
+      setModoManual(true);
+      setResultado(null);
+      setMontoCampo("");
+      setAvisoRed("No pudimos consultar el índice. Probá de nuevo más tarde o cargalo a mano.");
       setErrorCalculo("Falta el ICL de ese período. Cargá los índices a mano. No se inventa un monto.");
     } finally {
       setCargando(false);
@@ -158,6 +168,9 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
     try {
       await onAplicar({ nuevoMonto, fechaAjuste });
       onCerrar?.();
+    } catch (error) {
+      console.warn("[ajuste] guardar", error);
+      setErrorCalculo("No se pudo guardar el ajuste. El monto anterior sigue igual.");
     } finally {
       setAplicando(false);
     }
@@ -205,7 +218,7 @@ export function PanelAjusteAlquiler({ contrato, onAplicar, onCerrar }: Props) {
           <Pressable
             accessibilityRole="button"
             disabled={cargando}
-            onPress={() => void consultar()}
+            onPress={() => void consultar(true)}
             style={[estilos.boton, cargando && estilos.botonOff]}
           >
             {cargando ? (

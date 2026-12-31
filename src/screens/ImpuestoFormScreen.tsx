@@ -206,6 +206,9 @@ export function ImpuestoFormScreen({ navigation, route }: Props) {
         });
       }
       navigation.goBack();
+    } catch (error) {
+      console.warn("[guardado] impuesto", error);
+      Alert.alert("No se pudo guardar", "El impuesto quedó como estaba. Volvé a intentarlo.");
     } finally {
       setGuardando(false);
     }

@@ -9,7 +9,7 @@ import {
   type PuntoIcl,
 } from "../domain/ajusteAlquiler";
 import { formatoFecha, formatoMoneda } from "../domain/format";
-import { consultarSerieIcl } from "../services/icl";
+import { avisoIclVisible, consultarSerieIcl } from "../services/icl";
 import { tipo } from "../theme/tema";
 import type { BaseDatos } from "../types/models";
 
@@ -60,11 +60,19 @@ export function AvisosAjusteAlquiler({ datos, hoy, onAbrir }: Props) {
         if (!vivo) return;
         if (consulta.ok || consulta.cubreRango) {
           setSerie(consulta.serie);
-          setErrorIcl(consulta.ok ? null : consulta.error);
+          setErrorIcl(
+            consulta.ok ? null : avisoIclVisible(consulta.error, consulta.cubreRango, consulta.actualizadoEn),
+          );
           return;
         }
-        setSerie(consulta.serie);
-        setErrorIcl(consulta.error);
+        setSerie([]);
+        setErrorIcl(avisoIclVisible(consulta.error, false, consulta.actualizadoEn));
+      })
+      .catch((error: unknown) => {
+        if (!vivo) return;
+        console.warn("[icl] consulta", error);
+        setSerie([]);
+        setErrorIcl("No pudimos consultar el índice. Probá de nuevo más tarde o cargalo a mano.");
       })
       .finally(() => {
         if (vivo) setCargandoIcl(false);
@@ -139,12 +147,13 @@ export function AvisosAjusteAlquiler({ datos, hoy, onAbrir }: Props) {
             ) : cargandoIcl ? (
               <Text style={[tipo.texto, estilos.detalle]}>Consultando el ICL…</Text>
             ) : errorIcl ? (
-              <Text style={[tipo.texto, estilos.alerta]}>
-                Falta el ICL de ese período. No se inventa un monto: cargalo a mano en el detalle.
-              </Text>
+              <Text style={[tipo.texto, estilos.alerta]}>{errorIcl}</Text>
             ) : (
               <Text style={[tipo.texto, estilos.detalle]}>Consultando el ICL…</Text>
             )}
+            {linea.montoNuevo != null && errorIcl ? (
+              <Text style={[tipo.texto, estilos.alerta]}>{errorIcl}</Text>
+            ) : null}
             <Text style={[tipo.negrita, estilos.link]}>Revisar y confirmar</Text>
           </Pressable>
         );

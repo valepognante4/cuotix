@@ -89,8 +89,9 @@ export function DatosProvider({ children }: { children: ReactNode }) {
           void mutar((prev) => asegurarOcurrenciasImpuestos(prev, hoyISO(), randomUUID));
         });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (gen !== generacion.current) return;
+        console.warn("[guardado] lectura", error);
         setErrorCarga("No se pudieron leer los datos guardados en el teléfono.");
       })
       .finally(() => {

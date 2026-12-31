@@ -71,8 +71,8 @@ export function AjustesScreen() {
       try {
         await cotizacionCtx.setManual(false);
       } catch (error) {
-        const mensaje = error instanceof Error ? error.message : "No se pudo desactivar la cotización manual.";
-        setErrorManual(mensaje);
+        console.warn("[cotizacion] desactivar manual", error);
+        setErrorManual("No se pudo desactivar la cotización manual.");
       }
       return;
     }
@@ -89,14 +89,14 @@ export function AjustesScreen() {
       setManualTexto(montoAInput(monto));
       logCotizacion("Ajustes manual activada OK", { monto });
     } catch (error) {
-      const mensaje = error instanceof Error ? error.message : "No se pudo activar la cotización manual.";
-      setErrorManual(mensaje);
-      logCotizacion("Ajustes setManual error", mensaje);
+      console.warn("[cotizacion] activar manual", error);
+      setErrorManual("No se pudo activar la cotización manual.");
+      logCotizacion("Ajustes setManual error", error);
     }
   }
 
   async function actualizarCotizacionAhora() {
-    setResultadoActualizacion("Consultando dolarapi.com…");
+    setResultadoActualizacion("Consultando la cotización…");
     const resultado = await cotizacionCtx.actualizarAhora();
     if (resultado.ok) {
       const valor = redondearMoneda(resultado.cotizacion.venta).toLocaleString("es-AR", {
@@ -108,7 +108,7 @@ export function AjustesScreen() {
         ? " · En Inicio sigue valiendo la cotización manual"
         : "";
       setResultadoActualizacion(
-        `OK · ${ETIQUETA_DOLAR[resultado.cotizacion.tipo]} (venta) $${valor} · ${cuando}${manual}`,
+        `Listo · ${ETIQUETA_DOLAR[resultado.cotizacion.tipo]} (venta) $${valor} · ${cuando}${manual}`,
       );
       return;
     }
@@ -149,6 +149,9 @@ export function AjustesScreen() {
       setNueva("");
       setConfirmacion("");
       setMensaje("Clave actualizada.");
+    } catch (error) {
+      console.warn("[guardado] clave", error);
+      setError("No se pudo guardar la clave.");
     } finally {
       setGuardando(false);
     }
@@ -349,7 +352,7 @@ export function AjustesScreen() {
             <Text
               style={[
                 tipo.texto,
-                resultadoActualizacion.startsWith("OK") ? estilos.ok : estilos.errorRed,
+                resultadoActualizacion.startsWith("Listo") ? estilos.ok : estilos.errorRed,
               ]}
             >
               {resultadoActualizacion}
@@ -362,7 +365,7 @@ export function AjustesScreen() {
             <View style={estilos.flex}>
               <Text style={[tipo.semi, estilos.filaTitulo]}>Usar cotización manual</Text>
               <Text style={[tipo.texto, estilos.ayuda]}>
-                Tiene prioridad sobre la API aunque no haya conexión ni caché.
+                Tiene prioridad sobre la cotización automática, aunque no haya conexión ni un valor guardado.
               </Text>
             </View>
             <Switch
@@ -398,7 +401,8 @@ export function AjustesScreen() {
                 setManualTexto(montoAInput(monto));
                 if (!cotizacionCtx.prefs.manualActiva) return;
                 void cotizacionCtx.setManual(true, monto).catch((error: unknown) => {
-                  setErrorManual(error instanceof Error ? error.message : "No se pudo guardar el valor manual.");
+                  console.warn("[cotizacion] guardar manual", error);
+                  setErrorManual("No se pudo guardar el valor manual.");
                 });
               }}
             />

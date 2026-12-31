@@ -1,5 +1,5 @@
 import type { NavigatorScreenParams } from "@react-navigation/native";
-import type { EstadoCuenta, TipoPago } from "../types/models";
+import type { EstadoCuenta, Moneda, TipoPago } from "../types/models";
 
 export type PropiedadesStackParamList = {
   Lista: { filtro?: EstadoCuenta; aviso?: string } | undefined;
@@ -23,6 +23,7 @@ export type TabParamList = {
 export type RootStackParamList = {
   Principal: NavigatorScreenParams<TabParamList> | undefined;
   PropiedadDetalle: { id: string };
+  ListaInicio: { sentido: "pagar" | "cobrar"; moneda: Moneda; tipoCobro?: "venta" | "alquiler" };
   PropiedadForm: { id?: string } | undefined;
   ImpuestoForm: { propiedadId: string; impuestoId?: string };
   PagoForm: {

@@ -195,6 +195,14 @@ export function fechaISOaCorta(iso: string): string {
   return `${dia}/${mes}/${anio}`;
 }
 
+export function fechaCortaDesdeInstante(iso: string): string {
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return "";
+  const dia = String(fecha.getDate()).padStart(2, "0");
+  const mes = String(fecha.getMonth() + 1).padStart(2, "0");
+  return `${dia}/${mes}/${fecha.getFullYear()}`;
+}
+
 export function fechaCortaAISO(texto: string): string | null {
   const coincidencia = texto.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (!coincidencia) return null;

@@ -51,7 +51,8 @@ export function ConfigurarClaveScreen() {
       }
       await auth.configurarClave(clave, usarBio);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "No se pudo guardar la clave.");
+      console.warn("[guardado] clave", error);
+      setError("No se pudo guardar la clave.");
     } finally {
       setGuardando(false);
     }

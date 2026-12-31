@@ -21,7 +21,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCotizacion } from "../context/CotizacionContext";
 import { useDatos } from "../context/DatosContext";
 import { useCartera } from "../hooks/useCartera";
-import { textoEstadoCotizacion, totalesVista } from "../domain/cotizacion";
+import { sumarEnMoneda, textoEstadoCotizacion, totalesVista } from "../domain/cotizacion";
 import { formatoFecha, formatoMoneda, redondearMoneda, tituloMes } from "../domain/format";
 import {
   ordenarPropiedades,
@@ -177,10 +177,31 @@ export function ResumenScreen({ navigation }: Props) {
   );
   const hayMes = mes.length > 0;
   const haySaldo = saldo.porMoneda.length > 0 || saldo.planIncompleto;
-  const movimientoOriginal = mes.find((item) => item.moneda === monedaVista) ?? mes[0];
-  const incluyeMes = textoIncluye([...vistaMes.aPagar.convertidos, ...vistaMes.aCobrar.convertidos]);
+  const vistaVentas = useMemo(
+    () =>
+      sumarEnMoneda(
+        mes.filter((linea) => linea.ventas > 0).map((linea) => ({ monto: linea.ventas, moneda: linea.moneda })),
+        monedaVista,
+        cotizacion,
+      ),
+    [mes, monedaVista, cotizacion],
+  );
+  const vistaAlquileres = useMemo(
+    () =>
+      sumarEnMoneda(
+        mes.filter((linea) => linea.alquileres > 0).map((linea) => ({ monto: linea.alquileres, moneda: linea.moneda })),
+        monedaVista,
+        cotizacion,
+      ),
+    [mes, monedaVista, cotizacion],
+  );
+  const incluyeMes = textoIncluye([
+    ...vistaMes.aPagar.convertidos,
+    ...vistaVentas.convertidos,
+    ...vistaAlquileres.convertidos,
+  ]);
   const incluyeSaldo = textoIncluye([...vistaSaldo.aPagar.convertidos, ...vistaSaldo.aCobrar.convertidos]);
-  const omitidosMes = [...vistaMes.aPagar.omitidos, ...vistaMes.aCobrar.omitidos];
+  const omitidosMes = [...vistaMes.aPagar.omitidos, ...vistaVentas.omitidos, ...vistaAlquileres.omitidos];
   const omitidosSaldo = [...vistaSaldo.aPagar.omitidos, ...vistaSaldo.aCobrar.omitidos];
   const huboErrorActualizacion = ultimoError != null;
   const estadoCotizacion = textoEstadoCotizacion(cotizacion, huboErrorActualizacion, prefs.tipo);
@@ -383,38 +404,53 @@ export function ResumenScreen({ navigation }: Props) {
                   <>
                     <SelectorMoneda valor={monedaVista} onChange={setMonedaVista} />
                     <View style={estilos.par}>
-                      <View style={estilos.metrica}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Ver lo que hay que pagar"
+                        onPress={() => navigation.navigate("ListaInicio", { sentido: "pagar", moneda: monedaVista })}
+                        style={estilos.metrica}
+                      >
                         <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A pagar</Text>
                         <Text style={[tipo.numero, estilos.metricaValor]}>
                           {formatoVista(vistaMes.aPagar.total, monedaVista, vistaMes.aPagar.huboConversion)}
                         </Text>
-                      </View>
-                      <View style={estilos.metricaColumna}>
-                        <View style={estilos.metrica}>
-                          <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar</Text>
-                          <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
-                            {formatoVista(vistaMes.aCobrar.total, monedaVista, vistaMes.aCobrar.huboConversion)}
-                          </Text>
-                        </View>
-                        {incluyeMes ? <Text style={[tipo.texto, estilos.desglose]}>{incluyeMes}</Text> : null}
-                        {!cotizacion && movimientoOriginal && movimientoOriginal.aCobrar > 0 &&
-                        (movimientoOriginal.ventas > 0 || movimientoOriginal.alquileres > 0) &&
-                        movimientoOriginal.moneda === monedaVista ? (
-                          <Text style={[tipo.texto, estilos.desglose]}>
-                            {[
-                              movimientoOriginal.ventas > 0
-                                ? `Ventas ${formatoMoneda(movimientoOriginal.ventas, movimientoOriginal.moneda)}`
-                                : null,
-                              movimientoOriginal.alquileres > 0
-                                ? `Alquileres ${formatoMoneda(movimientoOriginal.alquileres, movimientoOriginal.moneda)}`
-                                : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </Text>
-                        ) : null}
-                      </View>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Ver lo que hay que cobrar por ventas"
+                        onPress={() =>
+                          navigation.navigate("ListaInicio", {
+                            sentido: "cobrar",
+                            moneda: monedaVista,
+                            tipoCobro: "venta",
+                          })
+                        }
+                        style={estilos.metrica}
+                      >
+                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar por ventas</Text>
+                        <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
+                          {formatoVista(vistaVentas.total, monedaVista, vistaVentas.huboConversion)}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Ver lo que hay que cobrar por alquileres"
+                        onPress={() =>
+                          navigation.navigate("ListaInicio", {
+                            sentido: "cobrar",
+                            moneda: monedaVista,
+                            tipoCobro: "alquiler",
+                          })
+                        }
+                        style={estilos.metrica}
+                      >
+                        <Text style={[tipo.semi, estilos.metricaEtiqueta]}>A cobrar por alquileres</Text>
+                        <Text style={[tipo.numero, estilos.metricaValor, estilos.cobrar]}>
+                          {formatoVista(vistaAlquileres.total, monedaVista, vistaAlquileres.huboConversion)}
+                        </Text>
+                      </Pressable>
                     </View>
+                    {incluyeMes ? <Text style={[tipo.texto, estilos.desglose]}>{incluyeMes}</Text> : null}
                     {pieEstadoInicio ? (
                       <Pressable
                         accessibilityRole="button"

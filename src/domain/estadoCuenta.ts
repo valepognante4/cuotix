@@ -454,6 +454,54 @@ function cuotasFiltradas(cartera: Cartera, filtro?: FiltroCartera) {
   });
 }
 
+function impuestosDelMes(cartera: Cartera, hoy: string, filtro?: FiltroCartera): Obligacion[] {
+  return [...cartera.general.atrasados, ...cartera.general.porVencer, ...cartera.general.masAdelante]
+    .filter((item) => item.tipo === "impuesto")
+    .filter((item) => {
+      if (!mismoMes(item.fechaVencimiento, hoy)) return false;
+      if (filtro?.propiedadId && item.propiedadId !== filtro.propiedadId) return false;
+      if (filtro?.tipoOperacion && item.tipoOperacion !== filtro.tipoOperacion) return false;
+      return true;
+    });
+}
+
+/** Atrasados primero; dentro de cada grupo, por fecha y concepto. */
+export function ordenarListaInicio(items: Obligacion[]): Obligacion[] {
+  return [...items].sort((a, b) => {
+    const atrasoA = a.diasHastaVencimiento < 0 ? 0 : 1;
+    const atrasoB = b.diasHastaVencimiento < 0 ? 0 : 1;
+    if (atrasoA !== atrasoB) return atrasoA - atrasoB;
+    return porFecha(a, b);
+  });
+}
+
+/**
+ * Ítems que arman el resumen del mes: cuotas pendientes e impuestos impagos de ese mes.
+ * A pagar: compras e impuestos. A cobrar: ventas y alquileres.
+ */
+export function itemsResumenDelMes(
+  datos: BaseDatos,
+  hoy: string,
+  cartera = evaluarCartera(datos, hoy),
+  filtro?: FiltroCartera,
+): { aPagar: Obligacion[]; aCobrar: Obligacion[] } {
+  const cuotas = cuotasFiltradas(cartera, filtro).filter((item) => mismoMes(item.fechaVencimiento, hoy));
+  const impuestos = impuestosDelMes(cartera, hoy, filtro);
+  return {
+    aPagar: ordenarListaInicio([
+      ...cuotas.filter((item) => item.sentido === "egreso"),
+      ...impuestos,
+    ]),
+    aCobrar: ordenarListaInicio(cuotas.filter((item) => item.sentido === "ingreso")),
+  };
+}
+
+export function conceptoListaInicio(item: Obligacion): string {
+  if (item.tipo === "impuesto") return `Impuesto · ${item.etiqueta}`;
+  if (item.tipoOperacion === "alquiler") return `Cuota · ${item.etiqueta}`;
+  return item.etiqueta.startsWith("Cuota") ? item.etiqueta : `Cuota · ${item.etiqueta}`;
+}
+
 /**
  * Cuotas pendientes del mes + impuestos impagos del mes (van a "a pagar").
  * Depósitos no entran. El saldo total restante excluye impuestos aparte.
@@ -464,15 +512,9 @@ export function resumenDelMes(
   cartera = evaluarCartera(datos, hoy),
   filtro?: FiltroCartera,
 ): MovimientoMes[] {
-  const mes = cuotasFiltradas(cartera, filtro).filter((item) => mismoMes(item.fechaVencimiento, hoy));
-  const impuestosMes = [...cartera.general.atrasados, ...cartera.general.porVencer, ...cartera.general.masAdelante]
-    .filter((item) => item.tipo === "impuesto")
-    .filter((item) => {
-      if (!mismoMes(item.fechaVencimiento, hoy)) return false;
-      if (filtro?.propiedadId && item.propiedadId !== filtro.propiedadId) return false;
-      if (filtro?.tipoOperacion && item.tipoOperacion !== filtro.tipoOperacion) return false;
-      return true;
-    });
+  const { aPagar, aCobrar } = itemsResumenDelMes(datos, hoy, cartera, filtro);
+  const mes = [...aPagar.filter((item) => item.tipo === "cuota"), ...aCobrar];
+  const impuestosMes = aPagar.filter((item) => item.tipo === "impuesto");
 
   return MONEDAS.map((moneda) => {
     const totales = { compra: 0, venta: 0, alquiler: 0 };
@@ -484,8 +526,8 @@ export function resumenDelMes(
       impuestosMes.filter((item) => item.moneda === moneda).reduce((suma, item) => suma + item.monto, 0),
     );
     const { compra, venta: ventas, alquiler: alquileres } = totales;
-    const aPagar = redondearMoneda(compra + impuestos);
-    return { moneda, aPagar, ventas, alquileres, aCobrar: redondearMoneda(ventas + alquileres) };
+    const pagar = redondearMoneda(compra + impuestos);
+    return { moneda, aPagar: pagar, ventas, alquileres, aCobrar: redondearMoneda(ventas + alquileres) };
   }).filter((item) => item.aPagar > 0 || item.aCobrar > 0);
 }
 

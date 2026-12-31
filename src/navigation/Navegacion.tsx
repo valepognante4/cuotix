@@ -17,6 +17,7 @@ import { PagoFormScreen } from "../screens/PagoFormScreen";
 import { PropiedadDetalleScreen } from "../screens/PropiedadDetalleScreen";
 import { PropiedadFormScreen } from "../screens/PropiedadFormScreen";
 import { PropiedadesScreen } from "../screens/PropiedadesScreen";
+import { ListaInicioScreen } from "../screens/ListaInicioScreen";
 import { ResumenScreen } from "../screens/ResumenScreen";
 import { VencimientosScreen } from "../screens/VencimientosScreen";
 import { colores, estiloTituloBarra, tipo } from "../theme/tema";
@@ -246,6 +247,11 @@ export function Navegacion() {
         <Stack.Screen
           name="PropiedadDetalle"
           component={PropiedadDetalleScreen}
+          options={{ headerShown: false, statusBarStyle: "light", statusBarTranslucent: true }}
+        />
+        <Stack.Screen
+          name="ListaInicio"
+          component={ListaInicioScreen}
           options={{ headerShown: false, statusBarStyle: "light", statusBarTranslucent: true }}
         />
         <Stack.Screen

@@ -14,7 +14,8 @@ import {
   serieCubreRango,
   urlIclBcra,
 } from "../src/domain/icl";
-import { consultarSerieIcl } from "../src/services/icl";
+import { avisoIclVisible, consultarSerieIcl, mensajeFalloIcl } from "../src/services/icl";
+import { fechaCortaDesdeInstante } from "../src/domain/format";
 
 const muestraBcra = {
   status: 200,
@@ -141,6 +142,33 @@ async function main() {
   assert.equal(sinRedConCache.ok, false);
   assert.equal(sinRedConCache.cubreRango, true);
   assert.ok(sinRedConCache.serie.length >= 4);
+  assert.equal(
+    sinRedConCache.error,
+    mensajeFalloIcl(true, sinRedConCache.actualizadoEn),
+  );
+  assert.match(sinRedConCache.error, /^No pudimos actualizar el índice\. Usamos el último guardado, del \d{2}\/\d{2}\/\d{4}\. Revisá el monto antes de confirmar\.$/);
+  assert.equal(/fetch|canceled|Network|HTTP|caché local/i.test(sinRedConCache.error), false);
+
+  const fetchCancelado: typeof fetch = async () => {
+    throw new Error("fetch failed: Fetch request has been canceled");
+  };
+  const canceladoConCache = await consultarSerieIcl("2026-01-01", "2026-04-10", {
+    fetchImpl: fetchCancelado,
+    storage: memoria,
+    ahora: Date.now() + 13 * 60 * 60 * 1000,
+    forzarRed: true,
+  });
+  assert.equal(canceladoConCache.ok, false);
+  assert.equal(canceladoConCache.cubreRango, true);
+  assert.equal(/fetch|canceled|Fetch/i.test(canceladoConCache.error), false);
+  assert.equal(
+    avisoIclVisible("fetch failed: Fetch request has been canceled", true, canceladoConCache.actualizadoEn),
+    canceladoConCache.error,
+  );
+  assert.equal(
+    avisoIclVisible("fetch failed: Fetch request has been canceled Usamos la caché local.", false),
+    "No pudimos consultar el índice. Probá de nuevo más tarde o cargalo a mano.",
+  );
 
   const vacio = storageMemoria();
   const sinRedSinCache = await consultarSerieIcl("2026-01-01", "2026-04-10", {
@@ -150,7 +178,27 @@ async function main() {
   });
   assert.equal(sinRedSinCache.ok, false);
   assert.equal(sinRedSinCache.cubreRango, false);
-  assert.match(sinRedSinCache.error, /conexión|mano|Network|Sin/i);
+  assert.equal(sinRedSinCache.serie.length, 0);
+  assert.equal(sinRedSinCache.error, "No pudimos consultar el índice. Probá de nuevo más tarde o cargalo a mano.");
+
+  const cacheFueraDeRango = storageMemoria();
+  await cacheFueraDeRango.setItem(
+    "cuotix.icl.v1",
+    JSON.stringify({
+      actualizadoEn: new Date().toISOString(),
+      puntos: [{ fecha: "2026-06-01", valor: 140 }],
+    }),
+  );
+  const sinCobertura = await consultarSerieIcl("2026-01-01", "2026-04-10", {
+    fetchImpl: fetchFail,
+    storage: cacheFueraDeRango,
+    forzarRed: true,
+  });
+  assert.equal(sinCobertura.ok, false);
+  assert.equal(sinCobertura.cubreRango, false);
+  assert.equal(sinCobertura.serie.length, 0);
+  assert.equal(sinCobertura.error, "No pudimos consultar el índice. Probá de nuevo más tarde o cargalo a mano.");
+  assert.equal(fechaCortaDesdeInstante("no-es-fecha"), "");
 
   console.log("ICL (API BCRA + caché + fallback): OK");
 }

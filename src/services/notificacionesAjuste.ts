@@ -38,12 +38,16 @@ export function configurarManejadorNotificaciones(): void {
 async function prepararCanal(): Promise<void> {
   if (Platform.OS !== "android") return;
   try {
-    await Notifications.setNotificationChannelAsync(CANAL_AJUSTES, {
+    const creado = await Notifications.setNotificationChannelAsync(CANAL_AJUSTES, {
       name: NOMBRE_CANAL_AVISOS,
       importance: Notifications.AndroidImportance.HIGH,
     });
-  } catch {
-    /* Expo Go en SDK 58 puede fallar al crear el canal; el aviso igual puede salir. */
+    const leido = await Notifications.getNotificationChannelAsync(CANAL_AJUSTES);
+    if (creado?.name !== NOMBRE_CANAL_AVISOS || leido?.name !== NOMBRE_CANAL_AVISOS) {
+      console.warn("[notificaciones] canal", creado?.name ?? null, leido?.name ?? null);
+    }
+  } catch (error) {
+    console.warn("[notificaciones] canal", error);
   }
 }
 
@@ -59,7 +63,8 @@ export async function estadoPermisoNotificaciones(): Promise<boolean> {
   try {
     await prepararCanal();
     return permisoConcedido(await Notifications.getPermissionsAsync());
-  } catch {
+  } catch (error) {
+    console.warn("[notificaciones] permiso", error);
     return false;
   }
 }
@@ -76,7 +81,8 @@ export async function pedirPermisoNotificaciones(): Promise<boolean> {
       ios: { allowAlert: true, allowBadge: false, allowSound: true },
     });
     return permisoConcedido(pedido);
-  } catch {
+  } catch (error) {
+    console.warn("[notificaciones] permiso", error);
     return false;
   }
 }
@@ -92,27 +98,31 @@ async function cancelarAvisosAjuste(): Promise<void> {
 
 async function reprogramarAhora(datos: BaseDatos, ahora: Date): Promise<void> {
   if (Platform.OS === "web") return;
-  await prepararCanal();
-  const permitido = permisoConcedido(await Notifications.getPermissionsAsync());
-  await cancelarAvisosAjuste();
-  if (!permitido) return;
-  const avisos = avisosAjusteAProgramar(datos, ahora);
-  for (const aviso of avisos) {
-    await Notifications.scheduleNotificationAsync({
-      identifier: aviso.identificador,
-      content: {
-        title: aviso.titulo,
-        body: aviso.cuerpo,
-        color: COLOR_AVISO,
-        data: { propiedadId: aviso.propiedadId, tipo: "ajuste-alquiler" },
-        sound: true,
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: aviso.cuando,
-        channelId: CANAL_AJUSTES,
-      },
-    });
+  try {
+    await prepararCanal();
+    const permitido = permisoConcedido(await Notifications.getPermissionsAsync());
+    await cancelarAvisosAjuste();
+    if (!permitido) return;
+    const avisos = avisosAjusteAProgramar(datos, ahora);
+    for (const aviso of avisos) {
+      await Notifications.scheduleNotificationAsync({
+        identifier: aviso.identificador,
+        content: {
+          title: aviso.titulo,
+          body: aviso.cuerpo,
+          color: COLOR_AVISO,
+          data: { propiedadId: aviso.propiedadId, tipo: "ajuste-alquiler" },
+          sound: true,
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: aviso.cuando,
+          channelId: CANAL_AJUSTES,
+        },
+      });
+    }
+  } catch (error) {
+    console.warn("[notificaciones] programar", error);
   }
 }
 
@@ -131,28 +141,33 @@ export function propiedadIdDeNotificacion(
 export async function programarNotificacionPrueba(propiedadId?: string): Promise<boolean> {
   if (!__DEV__ || Platform.OS === "web") return false;
   return enCola(async () => {
-    const permitido = await pedirPermisoNotificaciones();
-    if (!permitido) return false;
-    await Notifications.cancelScheduledNotificationAsync(ID_NOTIF_PRUEBA).catch(() => undefined);
-    const texto = textoAvisoAjuste("dia");
-    await Notifications.scheduleNotificationAsync({
-      identifier: ID_NOTIF_PRUEBA,
-      content: {
-        title: texto.titulo,
-        body: texto.cuerpo,
-        color: COLOR_AVISO,
-        data: {
-          tipo: "ajuste-alquiler-prueba",
-          ...(propiedadId ? { propiedadId } : {}),
+    try {
+      const permitido = await pedirPermisoNotificaciones();
+      if (!permitido) return false;
+      await Notifications.cancelScheduledNotificationAsync(ID_NOTIF_PRUEBA).catch(() => undefined);
+      const texto = textoAvisoAjuste("dia");
+      await Notifications.scheduleNotificationAsync({
+        identifier: ID_NOTIF_PRUEBA,
+        content: {
+          title: texto.titulo,
+          body: texto.cuerpo,
+          color: COLOR_AVISO,
+          data: {
+            tipo: "ajuste-alquiler-prueba",
+            ...(propiedadId ? { propiedadId } : {}),
+          },
+          sound: true,
         },
-        sound: true,
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-        seconds: 5,
-        channelId: CANAL_AJUSTES,
-      },
-    });
-    return true;
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+          seconds: 5,
+          channelId: CANAL_AJUSTES,
+        },
+      });
+      return true;
+    } catch (error) {
+      console.warn("[notificaciones] prueba", error);
+      return false;
+    }
   });
 }

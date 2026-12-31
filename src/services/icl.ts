@@ -12,6 +12,7 @@ import {
   LIMIT_ICL_BCRA,
 } from "../domain/icl";
 import { esFechaISO } from "../domain/fechas";
+import { fechaCortaDesdeInstante } from "../domain/format";
 
 const CLAVE = "cuotix.icl.v1";
 const TIMEOUT_MS = 10_000;
@@ -103,19 +104,34 @@ export async function consultarSerieIcl(
       serie: cache.puntos,
       origen: "cache",
       actualizadoEn: cache.actualizadoEn,
-      error: red.error,
+      error: mensajeFalloIcl(true, cache.actualizadoEn),
       cubreRango: true,
     };
   }
 
   return {
     ok: false,
-    serie: cache?.puntos ?? [],
+    serie: [],
     origen: cache ? "cache" : "vacio",
     actualizadoEn: cache?.actualizadoEn,
-    error: red.error,
+    error: mensajeFalloIcl(false),
     cubreRango: false,
   };
+}
+
+export function mensajeFalloIcl(cubreRango: boolean, actualizadoEn?: string): string {
+  const fecha = actualizadoEn ? fechaCortaDesdeInstante(actualizadoEn) : "";
+  if (cubreRango && fecha) {
+    return `No pudimos actualizar el índice. Usamos el último guardado, del ${fecha}. Revisá el monto antes de confirmar.`;
+  }
+  return "No pudimos consultar el índice. Probá de nuevo más tarde o cargalo a mano.";
+}
+
+/** Evita mostrar en pantalla el error original de red. */
+export function avisoIclVisible(error: string | null | undefined, cubreRango: boolean, actualizadoEn?: string): string {
+  if (error?.startsWith("No pudimos ")) return error;
+  if (error) console.warn("[icl] mensaje oculto", error);
+  return mensajeFalloIcl(cubreRango, actualizadoEn);
 }
 
 export async function cargarCacheIcl(storage: StorageLike = AsyncStorage): Promise<CacheIcl | null> {
@@ -156,7 +172,10 @@ async function pedirSerieIclBcra(
       const json = await fetchJson(url, fetchImpl);
       const lote = parsearRespuestaIclBcra(json);
       if (!lote || lote.length === 0) {
-        if (pagina === 0) return { ok: false, error: "La API del BCRA no devolvió datos del ICL." };
+        if (pagina === 0) {
+          console.warn("[icl] la consulta no trajo datos");
+          return { ok: false, error: "sin-datos" };
+        }
         break;
       }
       puntos.push(...lote);
@@ -168,11 +187,13 @@ async function pedirSerieIclBcra(
 
     const ordenada = fusionarSerieIcl([], puntos);
     if (ordenada.length === 0) {
-      return { ok: false, error: "La API del BCRA no devolvió datos del ICL." };
+      console.warn("[icl] la consulta no trajo datos");
+      return { ok: false, error: "sin-datos" };
     }
     return { ok: true, puntos: ordenada };
   } catch (error) {
-    return { ok: false, error: mensajeErrorAmigable(error) };
+    console.warn("[icl] consulta", error);
+    return { ok: false, error: "red" };
   }
 }
 
@@ -185,35 +206,12 @@ async function fetchJson(url: string, fetchImpl: typeof fetch): Promise<unknown>
       headers: { Accept: "application/json" },
       signal: controller.signal,
     });
-    if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+    if (!respuesta.ok) {
+      console.warn("[icl] respuesta", respuesta.status);
+      throw new Error(`HTTP ${respuesta.status}`);
+    }
     return JSON.parse(await respuesta.text()) as unknown;
   } finally {
     clearTimeout(timer);
   }
-}
-
-function mensajeErrorAmigable(error: unknown): string {
-  const texto =
-    error instanceof Error && error.message.trim()
-      ? error.message
-      : typeof error === "string" && error.trim()
-        ? error
-        : "Error desconocido";
-  const lower = texto.toLowerCase();
-  if (error instanceof Error && error.name === "AbortError") {
-    return "Tiempo de espera agotado. Sin conexión o red lenta.";
-  }
-  if (lower.includes("aborted") || lower.includes("abort")) {
-    return "Tiempo de espera agotado. Sin conexión o red lenta.";
-  }
-  if (
-    lower.includes("network request failed") ||
-    lower.includes("failed to fetch") ||
-    lower.includes("networkerror") ||
-    lower.includes("internet")
-  ) {
-    return "Sin conexión. Podés cargar el ICL a mano.";
-  }
-  if (lower.startsWith("http ")) return `No se pudo consultar el ICL (${texto}).`;
-  return texto;
 }

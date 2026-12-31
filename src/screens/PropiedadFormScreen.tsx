@@ -297,7 +297,8 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
       if (resultado.canceled || !resultado.assets[0]) return;
       setFotoNuevaUri(resultado.assets[0].uri);
       setFotoQuitada(false);
-    } catch {
+    } catch (error) {
+      console.warn("[foto] selector", error);
       Alert.alert(
         "Foto",
         "No se pudo abrir la cámara o la galería. Lo que ya cargaste sigue en el formulario.",
@@ -406,6 +407,7 @@ export function PropiedadFormScreen({ navigation, route }: Props) {
       navigation.goBack();
     } catch (error) {
       if (fotoCreada) borrarFoto(fotoCreada);
+      if (!(error instanceof ErrorFicha)) console.warn("[guardado] propiedad", error);
       Alert.alert(
         "No se pudo guardar",
         error instanceof ErrorFicha ? error.message : "La propiedad quedó como estaba. Si cambiaste la foto, la anterior sigue asociada.",

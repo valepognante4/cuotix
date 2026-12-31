@@ -188,6 +188,7 @@ export function PagoFormScreen({ navigation, route }: Props) {
         propiedad: propiedad.titulo || "Sin título",
       });
     } catch (error) {
+      if (!(error instanceof ErrorCobro)) console.warn("[guardado] pago", error);
       Alert.alert("No se pudo guardar", error instanceof ErrorCobro ? error.message : "Revisá los datos e intentá de nuevo.");
     } finally {
       setGuardando(false);

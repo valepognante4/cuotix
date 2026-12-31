@@ -489,6 +489,7 @@ export function VencimientosScreen({ navigation }: Props) {
                 propiedad: item.tituloPropiedad,
               });
             }).catch((error) => {
+              if (!(error instanceof ErrorCobro)) console.warn("[guardado] pago", error);
               Alert.alert("No se pudo guardar", error instanceof ErrorCobro ? error.message : "Volvé a intentarlo.");
             }).finally(() => setAbierta(null));
           },

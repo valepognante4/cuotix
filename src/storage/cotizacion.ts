@@ -131,19 +131,25 @@ async function persistirParseado(
     await guardarPreferenciasCotizacion(siguientes);
     logCotizacion("Guardado en AsyncStorage OK", resumenPrefs(siguientes));
   } catch (error) {
-    const mensaje = `No se pudo guardar en AsyncStorage: ${mensajeError(error)}`;
-    warnCotizacion(mensaje);
+    warnCotizacion("No se pudo guardar la cotización:", mensajeError(error));
     const cotizacionMemoria = cotizacionDesdeCache({ ...siguientes, tipo: parseado.tipo });
     if (cotizacionMemoria) return { ok: true, prefs: siguientes, cotizacion: cotizacionMemoria };
-    return { ok: false, prefs: enDisco, error: mensaje };
+    return {
+      ok: false,
+      prefs: enDisco,
+      error: "No se pudo guardar la cotización. Probá de nuevo más tarde.",
+    };
   }
 
   // Cotización del tipo pedido (puede diferir del tipo elegido si se actualizó otro en background).
   const cotizacion = cotizacionDesdeCache({ ...siguientes, tipo: parseado.tipo });
   if (!cotizacion) {
-    const error = "Se guardó la respuesta pero no se pudo armar la cotización efectiva.";
-    warnCotizacion(error, siguientes);
-    return { ok: false, prefs: siguientes, error };
+    warnCotizacion("Se guardó la respuesta pero no se pudo armar la cotización efectiva.", siguientes);
+    return {
+      ok: false,
+      prefs: siguientes,
+      error: "No se pudo actualizar la cotización. Probá de nuevo más tarde.",
+    };
   }
 
   logCotizacion("Fetch OK →", cotizacion);
@@ -160,7 +166,10 @@ async function pedirDolarApi(
     const json = await fetchJson(url, fetchImpl);
     const parseado = parsearRespuestaDolar(json, tipo);
     logCotizacion("Valor parseado dolarapi:", parseado);
-    if (!parseado) return { ok: false, error: "Respuesta inválida de dolarapi.com" };
+    if (!parseado) {
+      warnCotizacion("Respuesta inválida de dolarapi.com");
+      return { ok: false, error: "No se pudo actualizar la cotización." };
+    }
     return { ok: true, parseado };
   } catch (error) {
     const texto = mensajeErrorAmigable(error);
@@ -179,7 +188,10 @@ async function pedirBluelytics(
     const json = await fetchJson(url, fetchImpl);
     const parseado = parsearRespuestaBluelytics(json, tipo);
     logCotizacion("Valor parseado bluelytics:", parseado);
-    if (!parseado) return { ok: false, error: "Respuesta inválida de bluelytics" };
+    if (!parseado) {
+      warnCotizacion("Respuesta inválida de bluelytics");
+      return { ok: false, error: "No se pudo actualizar la cotización." };
+    }
     return { ok: true, parseado };
   } catch (error) {
     const texto = mensajeErrorAmigable(error);
@@ -201,7 +213,10 @@ async function fetchJson(url: string, fetchImpl: typeof fetch): Promise<unknown>
       signal: controller.signal,
     });
     logCotizacion("HTTP status", respuesta.status, respuesta.statusText, "←", url);
-    if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+    if (!respuesta.ok) {
+      warnCotizacion("HTTP", respuesta.status, url);
+      throw new Error(`HTTP ${respuesta.status}`);
+    }
     const texto = await respuesta.text();
     logCotizacion("Body recibido:", texto);
     return JSON.parse(texto) as unknown;
@@ -240,10 +255,10 @@ function mensajeErrorAmigable(error: unknown): string {
   const texto = mensajeError(error);
   const lower = texto.toLowerCase();
   if (error instanceof Error && error.name === "AbortError") {
-    return "Tiempo de espera agotado (8s). Sin conexión o red lenta.";
+    return "La consulta tardó demasiado. Probá de nuevo.";
   }
-  if (lower.includes("aborted") || lower.includes("abort")) {
-    return "Tiempo de espera agotado (8s). Sin conexión o red lenta.";
+  if (lower.includes("aborted") || lower.includes("abort") || lower.includes("canceled") || lower.includes("cancelled")) {
+    return "La consulta tardó demasiado. Probá de nuevo.";
   }
   if (
     lower.includes("network request failed") ||
@@ -253,8 +268,7 @@ function mensajeErrorAmigable(error: unknown): string {
   ) {
     return "Sin conexión";
   }
-  if (lower.startsWith("http ")) return texto;
-  return texto;
+  return "No se pudo actualizar la cotización.";
 }
 
 export { cotizacionEfectiva };
